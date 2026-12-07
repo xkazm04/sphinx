@@ -42,7 +42,7 @@ describe("call flow", () => {
   });
 
   it("a level parameter picks the level; a missing level falls back with a narrator notice", async () => {
-    const { c } = await call({ performer: new FakePerformer(["ok"]) }, undefined, { level: "5" });
+    const { c } = await call({ performer: new FakePerformer(["ok"]), levels: levels.filter((l) => l.level <= 3) }, undefined, { level: "5" });
     const notice = await c.waitFor((m) => m.type === "text");
     expect(notice).toMatchObject({ token: "Level five is not open yet. Connecting you to level three." });
     await c.waitFor((m) => m.type === "text" && m.token === lv(3).opener);

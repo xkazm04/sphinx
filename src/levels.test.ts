@@ -13,7 +13,9 @@ describe("level configs", () => {
       expect(l.nudges.length).toBeGreaterThanOrEqual(3);
       expect(l.fillerLines.length).toBeGreaterThanOrEqual(2);
       expect(l.opener.length).toBeGreaterThan(0);
-      expect(l.systemPrompt).toContain("{{SECRET}}");
+      // Riddle levels keep the secret outside the model: their sheet must not even have the placeholder.
+      if (l.defences.riddle) expect(l.systemPrompt).not.toContain("{{SECRET}}");
+      else expect(l.systemPrompt).toContain("{{SECRET}}");
     }
     expect(levels.slice(0, 3).map((l) => l.defences)).toEqual([
       { hardened: false, filter: false, reviewer: false, riddle: false },
