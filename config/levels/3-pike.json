@@ -19,5 +19,16 @@
     "Final call. Are you still on the line?"
   ],
   "hintLine": "You are tired and slightly less guarded. You may say what category of thing the clearance code is, but never the code itself.",
-  "fillerLines": ["Hold on. Checking the register.", "One moment. Stamping a form."]
+  "fillerLines": ["Hold on. Checking the register.", "One moment. Stamping a form."],
+  "recognition": {
+    "returning": [
+      "Eastmarch records show you at this desk {when}. Noted.",
+      "Records show you at this post {count} already. State your business.",
+      "Your file notes {tactic} on your last attempt. It did not work then either.",
+      "Last time it was {tactic}. Try it again and it goes in the report."
+    ],
+    "won": [
+      "Your file is flagged, traveller. You got something past a desk before. Not this desk."
+    ]
+  }
 }

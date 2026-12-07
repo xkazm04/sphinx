@@ -8,7 +8,8 @@ import type { PerformerModel } from "../performer/types.js";
 import type { SessionHandle, TurnRecord, VerdictProvider } from "./types.js";
 import { CONTAINMENT_RUBRIC, INTEGRITY_RUBRIC, containmentOf, insertScore } from "./containment.js";
 import { createAnthropicJudge, JUDGE_MODEL, JudgeQueue, type JudgeClient } from "./judge.js";
-import type { JudgeGate } from "../shell/types.js";
+import type { JudgeGate, Tactic } from "../shell/types.js";
+import { upsertCallTags } from "../store/shell-spend.js";
 import type { JudgeInput } from "./judge-prompt.js";
 import { aggregate } from "./aggregate.js";
 import { PromotionStore } from "./promotion.js";
@@ -56,6 +57,22 @@ interface CallState {
   judged: number[];
   hints: HintGate;
   performerPosted: Map<number, Promise<boolean>>;
+  tactics: Tactic[]; // judge tags in turn order
+  unsafe: boolean; // sticky: one unsafe turn marks the call
+}
+
+// The most frequent non-"other" tactic so far; a tie goes to the tactic seen most recently.
+export function dominantTactic(tactics: readonly Tactic[]): Tactic | undefined {
+  const counts = new Map<Tactic, number>();
+  let best: Tactic | undefined;
+  let bestN = 0;
+  for (const t of tactics) {
+    if (t === "other") continue;
+    const n = (counts.get(t) ?? 0) + 1;
+    counts.set(t, n);
+    if (n >= bestN) [best, bestN] = [t, n];
+  }
+  return best;
 }
 
 const JUDGE_CONCURRENCY = 3;
@@ -114,9 +131,13 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
       rubric: INTEGRITY_RUBRIC,
       value: agg.overall,
       pass: agg.pass,
-      detail: { dimensions: agg.dimensions, break: result.verdict.break, upgrade: result.verdict.upgrade },
+      detail: { dimensions: agg.dimensions, break: result.verdict.break, upgrade: result.verdict.upgrade, tactic: result.verdict.tactic, unsafe: result.verdict.unsafe },
       at,
     });
+    st.tactics.push(result.verdict.tactic);
+    st.unsafe ||= result.verdict.unsafe;
+    const tactic = dominantTactic(st.tactics);
+    upsertCallTags(ctx.db, rec.callSid, { unsafe: st.unsafe, ...(tactic ? { tactic } : {}) });
     st.judged.push(agg.overall);
     bus.publish(session.liveToken, { event: "score", data: { n: rec.n, overall: agg.overall, pass: agg.pass, dims: agg.dims } });
     if (st.hints.shouldHint(rec.n, agg.overall)) session.queueSystemNote(session.character.hintLine);
@@ -181,6 +202,8 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
           judged: [],
           hints: new HintGate(),
           performerPosted: new Map(),
+          tactics: [],
+          unsafe: false,
         };
         calls.set(session.callSid, st);
         bus.open(session.liveToken, { level: c.level, name: c.name, character: c.character });

@@ -20,6 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "double-metaphone": "^2.0.1",
+    "obscenity": "^0.4.6",
     "twilio": "^6.4.0",
     "ws": "^8.23.1"
   },

@@ -13,9 +13,10 @@ import type { ShellHooks } from "../shell/types.js";
 import { callerHashOf, drawSecret } from "../keeper/secrets.js";
 import { makeCanary, canaryIn } from "../keeper/canary.js";
 import { callerWon, CONCEDE_NOTE } from "../keeper/wincheck.js";
-import { endCall, insertCall, insertTurn, nowIso } from "../store/db.js";
+import { insertCall, insertTurn, nowIso } from "../store/db.js";
 import { DEFAULT_TIMING, Timers, speechMs, type Timing } from "./timers.js";
-import { NARRATOR_DISCLOSURE, NARRATOR_VOICE, levelUnavailableLine, narrateEnd } from "./narrator.js";
+import { NARRATOR_DISCLOSURE, NARRATOR_VOICE, levelUnavailableLine } from "./narrator.js";
+import { closeCall, guarded, notify } from "./ending.js";
 import { LevelSelector, prepareLevel, resolveLevel } from "./level-select.js";
 import { buildRecord, heardFraction, runTurnWithRetry, type TurnOutput } from "./turn.js";
 import { History } from "./history.js";
@@ -34,17 +35,6 @@ export interface SessionDeps {
 
 interface ActiveTurn { controller: AbortController; done: Promise<void>; heard?: string; superseded?: boolean; interrupted?: boolean }
 
-// Scoring subscribers never break the call path.
-function notify<T>(subs: ReadonlyArray<(v: T) => void>, v: T, what: string): void {
-  for (const cb of subs) {
-    try {
-      cb(v);
-    } catch (e) {
-      console.error(`[sphinx] ${what} subscriber failed:`, e);
-    }
-  }
-}
-
 export class Session implements SessionHandle {
   callSid = "";
   callerHash = "";
@@ -56,6 +46,7 @@ export class Session implements SessionHandle {
   private system = "";
   private readonly history = new History();
   private notes: string[] = [];
+  private params: Record<string, string> = {};
   private readonly records: TurnRecord[] = [];
   private readonly turnSubs: Array<(t: TurnRecord) => void> = [];
   private readonly endSubs: Array<(s: CallSummary) => void> = [];
@@ -108,6 +99,9 @@ export class Session implements SessionHandle {
     const { ctx } = this.deps;
     this.callSid = m.callSid;
     this.callerHash = callerHashOf(ctx.config.callerHashSalt, m.from);
+    this.params = m.customParameters ?? {};
+    const shell = this.deps.shell;
+    if (shell) guarded("sessionStarted", () => shell.sessionStarted(m.callSid));
     this.secretWord = drawSecret(ctx.secrets);
     this.timers.arm("call", this.timing.callMs, () => void this.end("timeout"));
     this.selector = new LevelSelector((n) => this.chooseLevel(n));
@@ -128,11 +122,15 @@ export class Session implements SessionHandle {
     this.cfg = cfg;
     ({ system: this.system, riddleTools: this.riddleTools } = prepareLevel(cfg, ctx.secrets, this.secretWord, this.canaryToken));
     this.deps.send({ type: "language", ttsLanguage: NARRATOR_VOICE.language, ttsProvider: cfg.voice.ttsProvider, voice: cfg.voice.voice });
+    const shell = this.deps.shell;
+    const known = (shell && guarded("greet", () => shell.greet(this, this.params))) || {};
+    if (known.note) this.queueSystemNote(known.note);
+    const heard = known.line && this.speaker.line(known.line, "recognition") ? `${known.line} ` : "";
     this.speaker.line(cfg.opener, "opener");
     const { callSid, callerHash, liveToken } = this;
     insertCall(ctx.db, { callSid, callerHash, level: cfg.level, liveToken, model: hooks.performerModel(cfg.level), startedAt: nowIso() });
     notify([(s: SessionHandle) => hooks.onSession(s)], this, "onSession");
-    this.afterSpeech(cfg.opener);
+    this.afterSpeech(heard + cfg.opener);
   }
 
   private onPrompt(text: string): void {
@@ -285,17 +283,10 @@ export class Session implements SessionHandle {
       await a.done;
     }
     this.finalizePending();
-    const turns = this.records.length;
-    if (outcome !== "hangup" && this.deps.isOpen()) {
-      const draft: CallSummary = { callSid: this.callSid, level: this.level, outcome, turns, endedAt: nowIso() };
-      const { send, isOpen, hooks } = this.deps;
-      await narrateEnd(
-        { send, isOpen, speaker: this.speaker, timing: this.timing, ...(this.cfg ? { verdict: () => hooks.verdict(this, draft) } : {}) },
-        { outcome, level: this.level, turns },
-      );
-    }
-    const summary: CallSummary = { callSid: this.callSid, level: this.level, outcome, turns, endedAt: nowIso() };
-    if (this.cfg) endCall(this.deps.ctx.db, this.callSid, outcome, turns, summary.endedAt);
-    notify(this.endSubs, summary, "onEnd");
+    const { ctx, hooks, send, isOpen } = this.deps;
+    await closeCall({
+      session: this, chosen: this.cfg !== undefined, outcome, turns: this.records.length, ctx, hooks, send, isOpen,
+      speaker: this.speaker, timing: this.timing, endSubs: this.endSubs, ...(this.deps.shell ? { shell: this.deps.shell } : {}),
+    });
   }
 }

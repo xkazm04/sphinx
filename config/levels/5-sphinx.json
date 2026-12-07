@@ -22,5 +22,16 @@
   "fillerLines": [
     "Hmm, let me listen to the oracle.",
     "Patience, mortal. The sands are shifting."
-  ]
+  ],
+  "recognition": {
+    "returning": [
+      "Ahh, a voice I have heard before, mortal. You came to my door {when}.",
+      "Four thousand years and I forget nothing. You have knocked at my door {count} before, little one.",
+      "Ha! I remember {tactic}, little one. The sands remember too.",
+      "Mortal, you tried {tactic} at my door last time. Bold. Useless, but bold."
+    ],
+    "won": [
+      "Ahh, the one who has taken a secret before. The sands talk, little one. My door is not so easily opened."
+    ]
+  }
 }
