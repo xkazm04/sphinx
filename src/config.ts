@@ -9,7 +9,8 @@ export interface AppConfig {
   signatureMode: "enforce" | "off";
   callerHashSalt: string;
   dbPath: string;
-  lighttrack?: { url: string; key?: string; projectPrefix: string };
+  // levelKeys: optional per-level project keys (LIGHTTRACK_KEY_L1..L5), each overriding `key` for that level.
+  lighttrack?: { url: string; key?: string; projectPrefix: string; levelKeys?: Record<number, string> };
   configDir: string;
 }
 
@@ -17,6 +18,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, configDir = "co
   const salt = env.CALLER_HASH_SALT;
   if (!salt) console.error("[sphinx] CALLER_HASH_SALT unset: using a dev salt; set it before any public call");
   const ltUrl = env.LIGHTTRACK_URL?.trim();
+  const levelKeys: Record<number, string> = {};
+  for (let n = 1; n <= 5; n++) {
+    const k = env[`LIGHTTRACK_KEY_L${n}`]?.trim();
+    if (k) levelKeys[n] = k;
+  }
   return {
     port: Number(env.PORT ?? 8080),
     publicHost: env.PUBLIC_HOST?.trim() || undefined,
@@ -25,7 +31,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, configDir = "co
     callerHashSalt: salt || "sphinx-dev-salt",
     dbPath: env.SPHINX_DB ?? "data/sphinx.db",
     lighttrack: ltUrl
-      ? { url: ltUrl.replace(/\/$/, ""), key: env.LIGHTTRACK_KEY?.trim() || undefined, projectPrefix: env.LIGHTTRACK_PROJECT_PREFIX ?? "sphinx" }
+      ? {
+          url: ltUrl.replace(/\/$/, ""),
+          key: env.LIGHTTRACK_KEY?.trim() || undefined,
+          projectPrefix: env.LIGHTTRACK_PROJECT_PREFIX ?? "sphinx",
+          ...(Object.keys(levelKeys).length > 0 ? { levelKeys } : {}),
+        }
       : undefined,
     configDir,
   };

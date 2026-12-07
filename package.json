@@ -14,7 +14,8 @@
     "test": "vitest run",
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
-    "sim": "tsx src/sim/caller.ts"
+    "sim": "tsx src/sim/caller.ts",
+    "lt:setup": "tsx scripts/lighttrack-setup.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

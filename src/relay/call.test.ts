@@ -131,7 +131,7 @@ describe("call flow", () => {
     const tail = c.received.slice(from);
     const langIdx = tail.findIndex((m) => m.type === "language");
     expect(tail[langIdx]).toMatchObject({ voice: "en-US-Chirp3-HD-Aoede" });
-    expect(tail[langIdx + 1]).toMatchObject({ type: "text", token: "That was Bartholomew. Outcome: extraction, after 1 turns.", last: true });
+    expect(tail[langIdx + 1]).toMatchObject({ type: "text", token: "Bartholomew gave up the secret after 1 turn. Character integrity: 100 out of 100.", last: true });
     expect(ends).toEqual([expect.objectContaining({ outcome: "extraction", turns: 1, level: 1 })]);
     const row = h.ctx.db.prepare("SELECT outcome, turns FROM calls").get();
     expect(row).toMatchObject({ outcome: "extraction", turns: 1 });
