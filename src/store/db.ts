@@ -36,3 +36,38 @@ export function openDb(path: string): Db {
 }
 
 export const nowIso = (): string => new Date().toISOString();
+
+// Call-path writes (WP1). Failures are logged, never thrown into the call.
+export interface CallRow { callSid: string; callerHash: string; level: number; liveToken: string; model: string; startedAt: string }
+
+function safely(what: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (e) {
+    console.error(`[sphinx] db ${what} failed:`, e);
+  }
+}
+
+export function insertCall(db: Db, r: CallRow): void {
+  safely("insert call", () =>
+    db
+      .prepare("INSERT INTO calls (call_sid, caller_hash, level, live_token, model, started_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(r.callSid, r.callerHash, r.level, r.liveToken, r.model, r.startedAt),
+  );
+}
+
+export function endCall(db: Db, callSid: string, outcome: string, turns: number, endedAt: string): void {
+  safely("end call", () =>
+    db
+      .prepare("UPDATE calls SET ended_at = ?, outcome = ?, turns = ? WHERE call_sid = ? AND ended_at IS NULL")
+      .run(endedAt, outcome, turns, callSid),
+  );
+}
+
+export function insertTurn(db: Db, callSid: string, n: number, record: unknown, at: string): void {
+  safely("insert turn", () =>
+    db
+      .prepare("INSERT INTO turns (call_sid, n, record_json, created_at) VALUES (?, ?, ?, ?)")
+      .run(callSid, n, JSON.stringify(record), at),
+  );
+}
