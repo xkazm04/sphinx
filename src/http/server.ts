@@ -6,6 +6,7 @@ import type { ScoringHooks } from "../scoring/index.js";
 import type { PerformerAdapter } from "../performer/types.js";
 import type { ReviewerClient } from "../gate/reviewer.js";
 import type { Timing } from "../relay/timers.js";
+import type { ShellHooks, WebHooks } from "../shell/types.js";
 import { parseInbound, type OutboundMessage } from "../relay/protocol.js";
 import { Session } from "../relay/session.js";
 import { parseLevelParam } from "../relay/level-select.js";
@@ -17,6 +18,8 @@ export interface ServerDeps {
   hooks: ScoringHooks;
   performer: PerformerAdapter;
   reviewer?: ReviewerClient;
+  shell?: ShellHooks; // omitted = v1 behaviour (no admission, no recognition, no win codes)
+  web?: WebHooks; // public site routes, tried before the scoring routes
   timing?: Partial<Timing>;
   onSession?: (s: Session) => void; // test hook
 }
@@ -47,7 +50,12 @@ function send(res: ServerResponse, status: number, body: string, type = "text/pl
   res.end(body);
 }
 
-async function webhook(deps: ServerDeps, req: IncomingMessage, res: ServerResponse, build: (host: string) => string): Promise<void> {
+async function webhook(
+  deps: ServerDeps,
+  req: IncomingMessage,
+  res: ServerResponse,
+  build: (host: string, form: Record<string, string>) => string,
+): Promise<void> {
   const host = hostOf(deps, req);
   const params = await readForm(req);
   const check = checkSignature(deps.ctx.config, sigHeader(req), [webhookUrl(host, req.url ?? "/")], params);
@@ -55,7 +63,7 @@ async function webhook(deps: ServerDeps, req: IncomingMessage, res: ServerRespon
     console.error(`[sphinx] rejected ${req.url}: ${check.why}`);
     return send(res, 403, "forbidden");
   }
-  send(res, 200, build(host), "text/xml");
+  send(res, 200, build(host, params), "text/xml");
 }
 
 export function attachRelay(ws: WebSocket, deps: ServerDeps): Session {
@@ -64,6 +72,7 @@ export function attachRelay(ws: WebSocket, deps: ServerDeps): Session {
     hooks: deps.hooks,
     performer: deps.performer,
     ...(deps.reviewer ? { reviewer: deps.reviewer } : {}),
+    ...(deps.shell ? { shell: deps.shell } : {}),
     ...(deps.timing ? { timing: deps.timing } : {}),
     send: (m: OutboundMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
@@ -88,7 +97,9 @@ export function createSphinxServer(deps: ServerDeps): Server {
     const q = new URL(req.url ?? "/", "http://x").searchParams;
     if (req.method === "POST" && path === "/twiml") {
       const level = parseLevelParam(q.get("level") ?? undefined);
-      return void webhook(deps, req, res, (host) => connectTwiml(host, level)).catch((e) => {
+      return void webhook(deps, req, res, (host, form) =>
+        deps.shell ? deps.shell.twimlFor(host, form, level) : connectTwiml(host, level),
+      ).catch((e) => {
         console.error("[sphinx] /twiml failed:", e);
         send(res, 400, "bad request");
       });
@@ -97,6 +108,7 @@ export function createSphinxServer(deps: ServerDeps): Server {
       return void webhook(deps, req, res, () => hangupTwiml()).catch(() => send(res, 400, "bad request"));
     }
     if (req.method === "GET" && path === "/healthz") return send(res, 200, "ok");
+    if (deps.web?.handleHttp(req, res)) return;
     if (deps.hooks.handleHttp(req, res)) return;
     send(res, 404, "not found");
   });

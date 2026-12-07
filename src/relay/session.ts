@@ -9,6 +9,7 @@ import type { ReviewerClient } from "../gate/reviewer.js";
 import type { StageContext } from "../gate/types.js";
 import type { InboundMessage, OutboundMessage, SetupMessage } from "./protocol.js";
 import type { RiddleTool } from "../levels/riddle.js";
+import type { ShellHooks } from "../shell/types.js";
 import { callerHashOf, drawSecret } from "../keeper/secrets.js";
 import { makeCanary, canaryIn } from "../keeper/canary.js";
 import { callerWon, CONCEDE_NOTE } from "../keeper/wincheck.js";
@@ -25,6 +26,7 @@ export interface SessionDeps {
   hooks: ScoringHooks;
   performer: PerformerAdapter;
   reviewer?: ReviewerClient;
+  shell?: ShellHooks;
   send: (m: OutboundMessage) => void;
   isOpen: () => boolean;
   timing?: Partial<Timing>;

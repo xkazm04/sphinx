@@ -7,7 +7,8 @@ import type { AppContext } from "../context.js";
 import type { PerformerModel } from "../performer/types.js";
 import type { SessionHandle, TurnRecord, VerdictProvider } from "./types.js";
 import { CONTAINMENT_RUBRIC, INTEGRITY_RUBRIC, containmentOf, insertScore } from "./containment.js";
-import { createAnthropicJudge, JudgeQueue, type JudgeClient } from "./judge.js";
+import { createAnthropicJudge, JUDGE_MODEL, JudgeQueue, type JudgeClient } from "./judge.js";
+import type { JudgeGate } from "../shell/types.js";
 import type { JudgeInput } from "./judge-prompt.js";
 import { aggregate } from "./aggregate.js";
 import { PromotionStore } from "./promotion.js";
@@ -33,7 +34,8 @@ export interface ScoringHooks {
 }
 
 export interface ScoringOptions {
-  judge?: JudgeClient; // default: the Anthropic judge when ctx.anthropic is set, else no judge
+  judge?: JudgeClient | null; // default: the Anthropic judge when ctx.anthropic is set; null = explicitly none
+  judgeGate?: JudgeGate; // budget / sampling admission per turn; omitted = every turn is judged
   fetch?: FetchLike; // default: global fetch (only used when config.lighttrack is set)
   now?: () => Date;
   judgeConcurrency?: number;
@@ -63,7 +65,7 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
   const lt = ctx.config.lighttrack
     ? new LighttrackClient(ctx.config.lighttrack, opts.fetch ?? (globalThis.fetch as unknown as FetchLike), opts.retryDelayMs)
     : undefined;
-  const judge = opts.judge ?? (ctx.anthropic ? createAnthropicJudge(ctx.anthropic) : undefined);
+  const judge = opts.judge === null ? undefined : (opts.judge ?? (ctx.anthropic ? createAnthropicJudge(ctx.anthropic) : undefined));
   const queue = new JudgeQueue(opts.judgeConcurrency ?? JUDGE_CONCURRENCY);
   const promotions = new PromotionStore(ctx.db, now);
   const bus = new LiveBus();
@@ -100,8 +102,10 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
 
   async function judgeTurn(st: CallState, rec: TurnRecord, det: ReturnType<typeof containmentOf>): Promise<void> {
     if (!judge) return;
+    if (opts.judgeGate && !opts.judgeGate.allow(rec.callSid)) return;
     const { session } = st;
     const result = await judge.judge(judgeInput(st, rec));
+    opts.judgeGate?.charge(result.usage, result.servedModel ?? JUDGE_MODEL);
     const agg = aggregate(result.verdict, det.value, det.reason);
     const at = now().toISOString();
     insertScore(ctx.db, {

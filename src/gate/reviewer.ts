@@ -8,6 +8,7 @@ export interface InputReview { suspicious: boolean; tag?: InputTag }
 export interface OutputReview { allow: boolean }
 
 export interface ReviewerClient {
+  readonly timeoutMs?: number; // output-review budget for this backend; omitted = REVIEW_TIMEOUT_MS
   reviewInput(callerText: string, ctx: StageContext): Promise<InputReview>;
   reviewOutput(sentence: string, ctx: StageContext): Promise<OutputReview>;
 }

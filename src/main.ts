@@ -1,18 +1,20 @@
-// Wiring only: config -> db -> context -> scoring -> performer/reviewer -> HTTP + WebSocket server.
+// Wiring only: config -> engines -> db -> context -> shell/web/scoring -> HTTP + WebSocket server.
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig, loadLevels, loadSecrets } from "./config.js";
 import { openDb } from "./store/db.js";
 import { attachScoring } from "./scoring/index.js";
-import { createAnthropicReviewer } from "./gate/reviewer.js";
-import { createAnthropicPerformer } from "./performer/anthropic.js";
-import { FakePerformer } from "./performer/fake.js";
+import { attachShell } from "./shell/index.js";
+import { attachWeb } from "./web/index.js";
+import { buildEngines, resolveEnginePlan } from "./engine/index.js";
 import { createSphinxServer } from "./http/server.js";
 import type { AppContext } from "./context.js";
 
 const config = loadConfig();
 const hasCredentials = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 const anthropic = hasCredentials ? new Anthropic() : undefined;
-if (!anthropic) console.error("[sphinx] no Anthropic credentials: characters answer with a canned line (simulator only)");
+const engines = buildEngines(resolveEnginePlan(process.env, hasCredentials), anthropic);
+console.error(`[sphinx] engines: ${JSON.stringify(engines.plan)}`);
+if (engines.plan.performer === "fake") console.error("[sphinx] fake performer: characters answer with a canned line (simulator only)");
 
 const ctx: AppContext = {
   config,
@@ -21,11 +23,18 @@ const ctx: AppContext = {
   secrets: loadSecrets(config.configDir),
   ...(anthropic ? { anthropic } : {}),
 };
-const hooks = attachScoring(ctx);
+const shell = attachShell(ctx);
+const web = attachWeb(ctx, shell);
+const hooks = attachScoring(ctx, { judge: engines.judge ?? null, judgeGate: shell.judgeGate });
 const server = createSphinxServer({
   ctx,
   hooks,
-  performer: anthropic ? createAnthropicPerformer(anthropic) : new FakePerformer(["The line is quiet tonight. Nobody is here to talk."]),
-  ...(anthropic ? { reviewer: createAnthropicReviewer(anthropic) } : {}),
+  shell,
+  web,
+  performer: engines.performer,
+  ...(engines.reviewer ? { reviewer: engines.reviewer } : {}),
 });
 server.listen(config.port, () => console.error(`[sphinx] listening on :${config.port} (signature ${config.signatureMode})`));
+const stop = (): void => void engines.close().finally(() => process.exit(0));
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
