@@ -36,7 +36,9 @@ const server = createSphinxServer({
   performer: engines.performer,
   ...(engines.reviewer ? { reviewer: engines.reviewer } : {}),
 });
-server.listen(config.port, () => console.error(`[sphinx] listening on :${config.port} (signature ${config.signatureMode})`));
+server.listen(config.port, config.host, () =>
+  console.error(`[sphinx] listening on ${config.host}:${config.port} (signature ${config.signatureMode})`),
+);
 const stop = (): void => void engines.close().finally(() => process.exit(0));
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);

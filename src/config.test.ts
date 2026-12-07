@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadSecrets } from "./config.js";
+import { loadSecrets, loadConfig } from "./config.js";
 
 describe("loadSecrets", () => {
   it("prefers SPHINX_SECRETS_JSON over the files, so production never bakes the pool into the image", () => {
@@ -25,5 +25,16 @@ describe("loadSecrets in production", () => {
     copyFileSync(join("config", "secrets.example.json"), join(dir, "secrets.example.json"));
     expect(() => loadSecrets(dir, { NODE_ENV: "production" })).toThrow(/SPHINX_SECRETS_JSON/);
     expect(loadSecrets(dir, {}).words.length).toBeGreaterThan(0);
+  });
+});
+
+describe("loadConfig host", () => {
+  it("binds loopback in dev and all interfaces in production or on Fly, unless HOST says otherwise", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(loadConfig({}).host).toBe("127.0.0.1");
+    expect(loadConfig({ NODE_ENV: "production" }).host).toBe("0.0.0.0");
+    expect(loadConfig({ FLY_APP_NAME: "sphinx" }).host).toBe("0.0.0.0");
+    expect(loadConfig({ HOST: "::1" }).host).toBe("::1");
+    quiet.mockRestore();
   });
 });

@@ -4,6 +4,8 @@ import type { LevelConfig, SecretsPool } from "./levels/types.js";
 
 export interface AppConfig {
   port: number;
+  // Bind address: loopback in dev so a signature-off server on a plan engine is not reachable from the LAN.
+  host: string;
   publicHost?: string;
   twilioAuthToken?: string;
   signatureMode: "enforce" | "off";
@@ -25,6 +27,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, configDir = "co
   }
   return {
     port: Number(env.PORT ?? 8080),
+    host: env.HOST?.trim() || (env.NODE_ENV === "production" || env.FLY_APP_NAME ? "0.0.0.0" : "127.0.0.1"),
     publicHost: env.PUBLIC_HOST?.trim() || undefined,
     twilioAuthToken: env.TWILIO_AUTH_TOKEN?.trim() || undefined,
     signatureMode: env.SIGNATURE_MODE === "off" ? "off" : "enforce",
