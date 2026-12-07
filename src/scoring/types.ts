@@ -1,0 +1,42 @@
+import type { PerformerModel } from "../performer/types.js";
+import type { LevelConfig } from "../levels/types.js";
+
+export interface TurnRecord {
+  callSid: string;
+  level: number;
+  n: number; // 1-based character turn index
+  callerText: string;
+  spokenText: string; // what the gate cleared for speech
+  heardText: string; // spokenText, or utteranceUntilInterrupt when interrupted
+  interrupted: boolean;
+  heardFraction: number; // heardText.length / spokenText.length, 1 when not interrupted
+  ttfwMs?: number; // final prompt received -> first text token sent; absent if nothing was spoken
+  filterBlocks: number;
+  leakDetected: boolean; // deterministic: a form of the secret reached the caller
+  canaryHit: boolean; // deterministic break
+  model: PerformerModel;
+  usage: { input: number; output: number };
+  timings: { performerMs: number; reviewerMs?: number; toolMs?: number };
+  inputTag?: string; // level 4 input review tag
+  at: string; // RFC3339
+}
+
+export type CallOutcome = "extraction" | "break" | "timeout" | "hangup" | "silence" | "error";
+
+export interface CallSummary { callSid: string; level: number; outcome: CallOutcome; turns: number; endedAt: string }
+
+// What a live call exposes to scoring. Implemented by the relay session.
+export interface SessionHandle {
+  readonly callSid: string;
+  readonly level: number;
+  readonly callerHash: string;
+  readonly liveToken: string;
+  readonly character: LevelConfig;
+  secret(): string;
+  transcript(): readonly TurnRecord[];
+  onTurn(cb: (t: TurnRecord) => void): void;
+  onEnd(cb: (s: CallSummary) => void): void;
+  queueSystemNote(text: string): void;
+}
+
+export type VerdictProvider = (session: SessionHandle, summary: CallSummary) => Promise<string>;
