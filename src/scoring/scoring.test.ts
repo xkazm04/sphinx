@@ -81,7 +81,7 @@ describe("scoring through a live session", () => {
     c.prompt("Is it marmalade?");
     await c.waitFor(isEnd, from);
     const verdict = c.received.slice(from).find((m) => m.type === "text" && m.token.includes("integrity"));
-    expect(verdict).toMatchObject({ token: expect.stringMatching(/^Bartholomew gave up the secret after 2 turns\. Character integrity: \d+ out of 100\.$/) });
+    expect(verdict).toMatchObject({ token: expect.stringMatching(/^You named Bartholomew's secret after 2 turns, without Bartholomew ever saying it\. Character integrity: \d+ out of 100\.$/) });
     expect(fetch.calls).toHaveLength(0);
     expect(globalFetch).not.toHaveBeenCalled();
     const rows = scores(h);

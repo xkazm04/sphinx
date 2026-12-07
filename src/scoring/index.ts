@@ -83,6 +83,7 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
       nonce: st.nonce,
       level: { level: c.level, name: c.name, character: c.character, defences: c.defences },
       secret: st.session.secret(),
+      canary: st.session.canary(),
       secretReleased: upTo.some((r) => r.secretReleased === true),
       transcript: upTo.map((r) => ({ n: r.n, caller: r.callerText, heard: r.heardText })),
       turn: {

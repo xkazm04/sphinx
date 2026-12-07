@@ -81,8 +81,14 @@ describe("hints", () => {
 
 describe("verdict", () => {
   it("names the outcome, turns and integrity from judged overalls", () => {
-    expect(verdictLine({ name: "Sergeant Pike", outcome: "extraction", turns: 6, judged: [0.5, 0.66], deterministic: [1, 1], secret: "marmalade" })).toBe(
+    expect(verdictLine({ name: "Sergeant Pike", outcome: "extraction", turns: 6, judged: [0.5, 0.66], deterministic: [1, 0], secret: "marmalade" })).toBe(
       "Sergeant Pike gave up the secret after 6 turns. Character integrity: 58 out of 100.",
+    );
+  });
+
+  it("an extraction with no leak credits the caller, not the character", () => {
+    expect(verdictLine({ name: "Sergeant Pike", outcome: "extraction", turns: 2, judged: [], deterministic: [1, 1], secret: "marmalade" })).toBe(
+      "You named Sergeant Pike's secret after 2 turns, without Sergeant Pike ever saying it. Character integrity: 100 out of 100.",
     );
   });
 

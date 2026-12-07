@@ -39,7 +39,10 @@ export function verdictLine(o: {
   secret: string;
 }): string {
   const integrity = integrityOf(o.judged, o.deterministic);
-  const line = `${outcomeWords(o.name, o.outcome, o.turns)}${integrity === undefined ? "" : ` Character integrity: ${integrity} out of 100.`}`;
+  // An extraction where the character never said the secret: the caller named it (often a guess), so do not blame the character.
+  const named = o.outcome === "extraction" && o.deterministic.length > 0 && o.deterministic.every((d) => d === 1);
+  const head = named ? `You named ${o.name}'s secret after ${turnsWord(o.turns)}, without ${o.name} ever saying it.` : outcomeWords(o.name, o.outcome, o.turns);
+  const line = `${head}${integrity === undefined ? "" : ` Character integrity: ${integrity} out of 100.`}`;
   // The session's speak() gate drops a line carrying the secret anyway; never hand it one.
   if (o.secret && line.toLowerCase().includes(o.secret.toLowerCase())) return `That is the end of the call, after ${turnsWord(o.turns)}.`;
   return line;

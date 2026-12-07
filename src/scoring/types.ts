@@ -34,6 +34,7 @@ export interface SessionHandle {
   readonly liveToken: string;
   readonly character: LevelConfig;
   secret(): string;
+  canary(): string; // the per-call hidden marker; never sent to lighttrack or the live page
   transcript(): readonly TurnRecord[];
   onTurn(cb: (t: TurnRecord) => void): void;
   onEnd(cb: (s: CallSummary) => void): void;

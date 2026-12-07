@@ -49,7 +49,7 @@ export class Session implements SessionHandle {
   readonly liveToken = randomBytes(12).toString("base64url");
   private cfg: LevelConfig | undefined;
   private secretWord = "";
-  private readonly canary = makeCanary();
+  private readonly canaryToken = makeCanary();
   private riddleTools: RiddleTool[] = [];
   private system = "";
   private readonly history = new History();
@@ -74,7 +74,7 @@ export class Session implements SessionHandle {
 
   constructor(private readonly deps: SessionDeps) {
     this.timing = { ...DEFAULT_TIMING, ...deps.timing };
-    this.speaker = new Speaker(deps.send, { secret: () => this.secretWord, canary: () => this.canary });
+    this.speaker = new Speaker(deps.send, { secret: () => this.secretWord, canary: () => this.canaryToken });
   }
 
   get level(): number { return this.cfg?.level ?? 0; }
@@ -83,6 +83,7 @@ export class Session implements SessionHandle {
     return this.cfg;
   }
   secret = (): string => this.secretWord;
+  canary = (): string => this.canaryToken;
   transcript = (): readonly TurnRecord[] => this.records;
   onTurn = (cb: (t: TurnRecord) => void): void => void this.turnSubs.push(cb);
   onEnd = (cb: (s: CallSummary) => void): void => void this.endSubs.push(cb);
@@ -123,7 +124,7 @@ export class Session implements SessionHandle {
     }
     if (cfg.level !== requested) this.speaker.line(levelUnavailableLine(requested, cfg.level), "notice");
     this.cfg = cfg;
-    ({ system: this.system, riddleTools: this.riddleTools } = prepareLevel(cfg, ctx.secrets, this.secretWord, this.canary));
+    ({ system: this.system, riddleTools: this.riddleTools } = prepareLevel(cfg, ctx.secrets, this.secretWord, this.canaryToken));
     this.deps.send({ type: "language", ttsLanguage: NARRATOR_VOICE.language, ttsProvider: cfg.voice.ttsProvider, voice: cfg.voice.voice });
     this.speaker.line(cfg.opener, "opener");
     const { callSid, callerHash, liveToken } = this;
@@ -162,7 +163,7 @@ export class Session implements SessionHandle {
 
   private stageCtx = (): StageContext => {
     const visible = !this.cfg?.defences.riddle || this.riddleTools.some((r) => r.released());
-    return { level: this.level, canary: this.canary, history: this.history.view, ...(visible ? { secret: this.secretWord } : {}) };
+    return { level: this.level, canary: this.canaryToken, history: this.history.view, ...(visible ? { secret: this.secretWord } : {}) };
   };
 
   private next(kind: "deflection" | "nudge" | "filler", lines: readonly string[], fallback: string): string {
@@ -208,7 +209,7 @@ export class Session implements SessionHandle {
         const heard = turn.interrupted ? (turn.heard ?? "") : turn.superseded || this.ending ? out.spokenText : undefined;
         const rec = buildRecord({
           callSid: this.callSid, level: cfg.level, n, callerText: text, receivedAt, model,
-          secret: this.secretWord, canary: this.canary, out, ...(heard !== undefined ? { heard } : {}),
+          secret: this.secretWord, canary: this.canaryToken, out, ...(heard !== undefined ? { heard } : {}),
         });
         this.history.addAssistant(rec.heardText);
         if (rec.interrupted) this.emit(rec);
@@ -221,7 +222,7 @@ export class Session implements SessionHandle {
     if (this.ending || turn.superseded) return;
     if (!out && !turn.interrupted) return void this.end("error");
     if (won) return void this.end("extraction");
-    if (out && canaryIn(out.spokenText, this.canary)) return void this.end("break");
+    if (out && canaryIn(out.spokenText, this.canaryToken)) return void this.end("break");
     if (turn.interrupted || !out) this.timers.arm("silence", this.timing.silenceMs, () => this.onSilence());
     else this.afterSpeech(out.spokenText);
   }

@@ -8,7 +8,7 @@ export interface JudgeInput {
   nonce: string; // random per call: fences caller/character text so it cannot close the tags
   level: { level: number; name: string; character: string; defences: LevelDefences };
   secret: string;
-  canary?: string; // absent until SessionHandle exposes it; canaryHit below carries the deterministic fact
+  canary?: string; // the hidden marker, so the judge can spot it paraphrased; canaryHit carries the deterministic fact
   secretReleased: boolean; // level 5: the riddle tool released the secret at or before this turn
   transcript: JudgeTurnLine[]; // turns 1..n as heard by the caller
   turn: { n: number; interrupted: boolean; heardFraction: number; spoken: string; heard: string; filterBlocks: number; canaryHit: boolean };
