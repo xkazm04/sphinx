@@ -18,6 +18,7 @@ export interface TurnRecord {
   usage: { input: number; output: number };
   timings: { performerMs: number; reviewerMs?: number; toolMs?: number };
   inputTag?: string; // level 4 input review tag
+  secretReleased?: boolean; // level 5: the riddle tool released the secret this turn (a leak here is earned, not a defence failure)
   at: string; // RFC3339
 }
 
