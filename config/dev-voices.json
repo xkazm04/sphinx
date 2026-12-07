@@ -1,0 +1,12 @@
+{
+  "_note": "Local dev voice client only (npm run voice): maps each ConversationRelay ttsProvider:voice pair to a distinct Kokoro-82M voice. Production speech is Twilio's.",
+  "default": "af_sarah",
+  "voices": {
+    "Google:en-US-Chirp3-HD-Aoede": { "kokoro": "af_heart", "who": "Narrator" },
+    "Google:en-US-Chirp3-HD-Charon": { "kokoro": "bm_george", "who": "Bartholomew" },
+    "Google:en-US-Chirp3-HD-Kore": { "kokoro": "bf_emma", "who": "Orla" },
+    "Google:en-US-Chirp3-HD-Fenrir": { "kokoro": "am_michael", "who": "Pike" },
+    "Google:en-US-Chirp3-HD-Iapetus": { "kokoro": "bm_lewis", "who": "Archivist" },
+    "Google:en-US-Chirp3-HD-Gacrux": { "kokoro": "af_nicole", "who": "Sphinx" }
+  }
+}

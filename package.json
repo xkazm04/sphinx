@@ -15,11 +15,16 @@
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
     "sim": "tsx src/sim/caller.ts",
-    "lt:setup": "tsx scripts/lighttrack-setup.ts"
+    "lt:setup": "tsx scripts/lighttrack-setup.ts",
+    "voice": "tsx src/devvoice/main.ts",
+    "voice:models": "tsx scripts/voice-models.ts",
+    "voice:bench": "tsx scripts/voice-bench.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "double-metaphone": "^2.0.1",
+    "kokoro-js": "^1.2.1",
+    "sherpa-onnx-node": "^2.0.3",
     "twilio": "^6.4.0",
     "ws": "^8.23.1"
   },
