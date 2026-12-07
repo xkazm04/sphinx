@@ -202,6 +202,33 @@ npm run attack -- --replay data/fixtures --levels 1-5
 - **Never commit them.** The repo is public.
 - Phone numbers are only ever stored as salted hashes. Attack calls use random `from` numbers and a per-run salt.
 
-## Local voice client
+## Local voice client (free audio loop)
 
-TODO: the Director merges WP4's text here.
+Talk to a local sphinx through your microphone with no Twilio and no speech spend: a bridge process plays Twilio's
+side of ConversationRelay against the **unchanged** server, with Parakeet TDT 0.6B v2 (sherpa-onnx) for speech to
+text, Silero VAD for turn ends and barge-in, and Kokoro-82M (kokoro-js) for speech.
+
+```sh
+npm run voice:models                       # once: ~720 MB into models/ (git-ignored)
+SIGNATURE_MODE=off PORT=8080 npm run dev   # sphinx, any performer engine
+npm run voice -- --sphinx http://127.0.0.1:8080 --port 18220
+# open http://127.0.0.1:18220, pick a level (or "choose by keypad"), Start call
+```
+
+- Flags: `--tts cpu|dml` (default cpu; dml currently fails on Kokoro and falls back to cpu, reported at startup),
+  `--stt cuda|cpu` (default cuda: the published win-x64 sherpa-onnx build has no CUDA provider, so CPU runs and the
+  startup line says so), `--threads N` (STT, default 4). `SPHINX_URL` works in place of `--sphinx`.
+- The bridge refuses a non-loopback sphinx URL (127.0.0.1 / localhost / ::1) and binds only to 127.0.0.1.
+- A call: POST `/twiml` (form `From=dev:<random>`, `CallSid=CAdev<random>`) exactly as Twilio would, speak the
+  `welcomeGreeting` in the narrator voice, then `setup` with the TwiML `<Parameter>`s as `customParameters`.
+  `<Reject/>` or a busy `<Say>` is shown/spoken and the call stops.
+- Voices: `config/dev-voices.json` maps every `ttsProvider:voice` (the levels' and the narrator's) to a distinct
+  Kokoro voice, with a default; the latest `language` frame picks it.
+- Barge-in: speech detected while the character is speaking stops playback at once; the page reports the samples
+  played per sentence and the bridge sends `interrupt` with the full sentences heard plus a character-proportional
+  prefix of the cut one, so the character remembers only what was heard.
+- Process layout: Kokoro runs in a worker process. kokoro-js (onnxruntime-node, ORT 1.21) and sherpa-onnx-node
+  (bundled ORT 1.28) both load a library named `onnxruntime.dll`; in one Windows process the second engine fails.
+- Speed: `npm run voice:bench` writes `docs/VOICE-BENCH.md`. On the reference desktop (Ryzen 7 7800X3D, CPU) the
+  STT keeps up easily (RTF ~0.06) but Kokoro q8 on CPU runs at RTF ~0.8 with ~1.5 s first audio per short sentence:
+  usable for development, audibly slower than a real call, and **not** admitted to a production turn loop.

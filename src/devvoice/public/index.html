@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sphinx - local voice client</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #111418; color: #e6e6e6; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px; display: grid; gap: 14px; }
+  h1 { font-size: 18px; margin: 0; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #444; background: #22272e; color: inherit; }
+  button:disabled { opacity: .45; }
+  #start { background: #1f6f43; border-color: #2a8f58; }
+  #hangup { background: #7a2630; border-color: #9a3440; }
+  #keypad { display: grid; grid-template-columns: repeat(3, 48px); gap: 6px; }
+  #keypad button { padding: 8px 0; }
+  .panel { background: #181c22; border: 1px solid #2a3038; border-radius: 8px; padding: 10px 12px; }
+  #transcript { height: 340px; overflow-y: auto; }
+  .line { margin: 3px 0; }
+  .caller { color: #9cd3ff; }
+  .char { color: #f0e3b0; }
+  .pending { opacity: .45; }
+  .unheard { text-decoration: line-through; opacity: .5; }
+  .cut { text-decoration: underline wavy #d66; }
+  .note { color: #999; font-size: 13px; }
+  .meter { width: 200px; height: 10px; background: #2a3038; border-radius: 5px; overflow: hidden; }
+  #vadbar { height: 100%; width: 0; background: #3a8; transition: width 60ms linear; }
+  #vadbar.speaking { background: #e7a83a; }
+  code, pre { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sphinx - local voice client <span class="note">(Parakeet STT + Kokoro TTS, against a local sphinx)</span></h1>
+  <div class="row">
+    <label>Level <select id="level"><option value="">choose by keypad</option></select></label>
+    <button id="start">Start call</button>
+    <button id="hangup" disabled>Hang up</button>
+    <span id="status" class="note">idle</span>
+  </div>
+  <div class="row" style="align-items: flex-start; gap: 24px;">
+    <div id="keypad"></div>
+    <div style="display: grid; gap: 8px;">
+      <div>Voice: <strong id="voice">-</strong></div>
+      <div class="row">VAD <div class="meter"><div id="vadbar"></div></div></div>
+      <div class="note" id="engines">engines: -</div>
+      <div class="note" id="metrics">first audio: - | stt decode: -</div>
+    </div>
+  </div>
+  <div class="panel" id="transcript"></div>
+  <div class="panel"><div class="note">end handoffData</div><pre id="handoff">-</pre></div>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
