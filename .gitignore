@@ -8,3 +8,6 @@ config/secrets.json
 .spark/
 .claude/worktrees/
 *.log
+
+# Local skill run logs
+.ai/*.local.jsonl
