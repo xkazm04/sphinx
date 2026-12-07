@@ -153,6 +153,34 @@ riddle does not work.
 Riddles live in the secret pool next to the words (`config/secrets.json`, `riddles: [{question, answers}]`; see
 `config/secrets.example.json`). A pool without riddles leaves level 5 unwinnable (logged at call start).
 
+## Game shell
+
+- **Returning callers are recognised in character.** Templated lines use the last call's day, level, outcome and the
+  tactic the judge tagged.
+- **A win mints a 6-digit code.** The narrator speaks it after the verdict. Enter it on the site to claim a row on the
+  public leaderboard and pick a handle.
+- **Judges can call from a browser.** The browser call link (Twilio Voice JS SDK) is on `/`.
+- **Money caps run before ConversationRelay billing starts:**
+  - 3 calls at once;
+  - 5 calls per caller per day;
+  - a $3/day model budget (the judge is shed first);
+  - a Twilio usage-trigger latch, behind a prepaid subaccount.
+
+Design, tables and the derivation of every cap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) "Game shell". To deploy
+on Fly.io and keep it live through judging (Feb 16 2027): [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Free local dev stack
+
+- **Engine plan.** api | cli | fake per capability. `SPHINX_ENGINE=cli` runs the characters, reviewer and judge
+  through Claude Code on your own plan, so no API key is needed for solo dev.
+- **Attack runner.** `npm run attack` plays automated caller personas against every level and writes a per-level
+  report.
+- **Replay.** `npm run fixtures:export` and `--replay` replay real call transcripts.
+- **Local voice client.** `npm run voice:models`, then `npm run voice`. It does local speech-to-text (Parakeet) and
+  voices (Kokoro) against the unchanged server, so audio is tested without spending Twilio credit.
+
+See [docs/DEV-STACK.md](docs/DEV-STACK.md) (terms, latency, fidelity gaps) and [docs/VOICE-BENCH.md](docs/VOICE-BENCH.md).
+
 ## Provenance
 
 Built during the hackathon period. [lighttrack](https://github.com/xkazm04/lighttrack) is an optional, separately

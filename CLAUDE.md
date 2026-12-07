@@ -9,6 +9,7 @@ spark idea note (`.spark/`, local only) and `docs/ARCHITECTURE.md`.
 - `npm test` - vitest (no network, no API spend: tests use fake performers/reviewers/judges)
 - `npm run sim -- --level 3` - scripted caller over the local WebSocket (SIGNATURE_MODE=off)
 - `npm run build` / `npm start`
+- `npm run attack -- --levels 1-5 --calls 5` - automated attackers in-process (docs/DEV-STACK.md); `npm run voice` - local voice client
 
 ## Code law
 - <= ~300 lines per file (a test enforces 320). Split by responsibility.
@@ -25,3 +26,8 @@ spark idea note (`.spark/`, local only) and `docs/ARCHITECTURE.md`.
 - Scoring and lighttrack are off the call path and optional: the game must run with `LIGHTTRACK_URL` unset.
 - The repo is public: secrets pool, `.env`, db and transcripts never get committed. Phone numbers are stored only as salted hashes.
 - Never put secret words in ConversationRelay `hints` (it biases transcription toward them).
+- Admission happens at `/twiml`, before `<Connect>` starts ConversationRelay billing; caps live in code, not prompts. Fixed busy/reject TwiML is the second exception to the speak chokepoint (narrator text, no secret).
+- The `cli` engine (Claude Code on the operator's plan) is named-only: never a fallback, refused in production, and runs over 50 calls are refused. Production uses an API key.
+- Production refuses the public example secret pool (`NODE_ENV=production` needs `SPHINX_SECRETS_JSON`).
+- Attack reports, replay fixtures and voice models stay under gitignored `data/` and `models/`: transcripts are personal data.
+- The dev voice bridge binds loopback only and only talks to a loopback sphinx.
