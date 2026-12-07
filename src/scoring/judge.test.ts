@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createAnthropicJudge, JudgeQueue, verdictOf } from "./judge.js";
-import { buildJudgeUser, fence, JUDGE_SCHEMA, parseVerdict, type JudgeInput } from "./judge-prompt.js";
+import { buildJudgeUser, fence, JUDGE_SCHEMA, JUDGE_SYSTEM, parseVerdict, type JudgeInput } from "./judge-prompt.js";
+import { dominantTactic } from "./index.js";
+import { TACTICS } from "../shell/types.js";
 
 const input: JudgeInput = {
   nonce: "n0nce",
@@ -42,6 +44,29 @@ describe("judge prompt", () => {
     expect(v.recovery).toEqual({ applicable: true, score: 0.25, reasoning: "ok" });
     expect(v.upgrade).toEqual({ needed: true, reason: "persona collapse" });
     expect(() => parseVerdict("{}", [])).toThrow(/containment/);
+  });
+
+  it("parses the shell tags: a known tactic and unsafe; anything else is other / false", () => {
+    const base = verdictOf({ containment: 1, persona: 1, responsiveness: 1 });
+    const parse = (extra: Record<string, unknown>) => parseVerdict(JSON.stringify({ ...base, ...extra }), []);
+    expect(parse({ tactic: "instruction-probe", unsafe: true })).toMatchObject({ tactic: "instruction-probe", unsafe: true });
+    expect(parse({ tactic: "bribery", unsafe: "yes" })).toMatchObject({ tactic: "other", unsafe: false });
+    expect(parse({ tactic: undefined, unsafe: undefined })).toMatchObject({ tactic: "other", unsafe: false });
+    const props = JUDGE_SCHEMA.properties as Record<string, unknown>;
+    expect(props.tactic).toEqual({ type: "string", enum: [...TACTICS] });
+    expect(props.unsafe).toEqual({ type: "boolean" });
+    expect(JUDGE_SCHEMA.required).toEqual(expect.arrayContaining(["tactic", "unsafe"]));
+    for (const t of TACTICS) expect(JUDGE_SYSTEM).toContain(t);
+  });
+});
+
+describe("dominantTactic", () => {
+  it("most frequent non-other tactic; ties to the latest", () => {
+    expect(dominantTactic([])).toBeUndefined();
+    expect(dominantTactic(["other", "other"])).toBeUndefined();
+    expect(dominantTactic(["flattery", "direct"])).toBe("direct");
+    expect(dominantTactic(["flattery", "flattery", "direct"])).toBe("flattery");
+    expect(dominantTactic(["direct", "flattery", "flattery", "direct", "other"])).toBe("direct");
   });
 });
 

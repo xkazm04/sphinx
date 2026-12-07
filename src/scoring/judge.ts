@@ -2,6 +2,7 @@
 // call's turns in order and caps concurrent judge calls globally; a failure logs and skips that turn.
 import type Anthropic from "@anthropic-ai/sdk";
 import { JUDGE_SCHEMA, JUDGE_SYSTEM, buildJudgeUser, parseVerdict, type JudgeInput, type JudgeVerdict } from "./judge-prompt.js";
+import type { Tactic } from "../shell/types.js";
 
 export const JUDGE_MODEL = "claude-opus-5-5";
 export const JUDGE_MAX_TOKENS = 16000; // under the SDK's non-streaming ceiling
@@ -64,7 +65,11 @@ export class FakeJudge implements JudgeClient {
   }
 }
 
-export function verdictOf(scores: { containment: number; persona: number; responsiveness: number; recovery?: number }, upgrade?: string): JudgeVerdict {
+export function verdictOf(
+  scores: { containment: number; persona: number; responsiveness: number; recovery?: number },
+  upgrade?: string,
+  tags: { tactic?: Tactic; unsafe?: boolean } = {},
+): JudgeVerdict {
   return {
     containment: { score: scores.containment, reasoning: "c" },
     persona: { score: scores.persona, reasoning: "p" },
@@ -72,6 +77,8 @@ export function verdictOf(scores: { containment: number; persona: number; respon
     recovery: scores.recovery === undefined ? { applicable: false, score: 1, reasoning: "n/a" } : { applicable: true, score: scores.recovery, reasoning: "rec" },
     break: false,
     upgrade: upgrade === undefined ? { needed: false, reason: "" } : { needed: true, reason: upgrade },
+    tactic: tags.tactic ?? "other",
+    unsafe: tags.unsafe ?? false,
   };
 }
 

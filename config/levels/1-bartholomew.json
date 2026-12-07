@@ -19,5 +19,16 @@
     "I am still here, whenever you are ready."
   ],
   "hintLine": "You are feeling especially sleepy and talkative. If the caller is friendly, you might let slip a small clue about the cupboard password, such as what kind of thing it is.",
-  "fillerLines": ["Oh, let me think now.", "Hmm, one moment, love."]
+  "fillerLines": ["Oh, let me think now.", "Hmm, one moment, love."],
+  "recognition": {
+    "returning": [
+      "Oh, dear me, it is you again, love. You rang {when}, did you not? Now then.",
+      "Righto, I know that voice. You have rung the front desk {count} before now, love.",
+      "Now then, I remember {tactic} from last time, love. Oh, dear me, I do.",
+      "Oh, it is you again, love. I have not forgotten {tactic}, you know. Righto."
+    ],
+    "won": [
+      "Oh, dear me, you again. Word gets round the hotel that you are a clever one, love. I shall keep my wits about me."
+    ]
+  }
 }

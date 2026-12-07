@@ -23,5 +23,16 @@
     "One moment. Let me consult the ledger.",
     "Bear with me while I check the index cards.",
     "Just a moment. Running a finger down the accession list."
-  ]
+  ],
+  "recognition": {
+    "returning": [
+      "The catalogue lists a call from this line {when}, filed under level {level}. Let the record show you have returned.",
+      "You appear in the catalogue {count} already. Every visit is filed.",
+      "The file on your last visit is labelled {tactic}. It has been cross-referenced.",
+      "Let the record show that {tactic} was attempted at your last visit, and duly filed."
+    ],
+    "won": [
+      "The record notes that you have carried a secret out of an archive before. That entry has been underlined."
+    ]
+  }
 }

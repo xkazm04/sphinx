@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 
 export type Db = DatabaseSync;
 
-// Append-only except calls (ended_at/outcome/turns written once at end) and level_state (promotion).
+// Append-only except calls (ended_at/outcome/turns written once at end), level_state (promotion) and the game
+// shell's tables (callers, wins.claimed_at, call_tags, spend, latch), whose queries live in store/shell-*.ts.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS calls (
   call_sid TEXT PRIMARY KEY, caller_hash TEXT NOT NULL, level INTEGER NOT NULL, live_token TEXT NOT NULL UNIQUE,
@@ -25,6 +26,22 @@ CREATE TABLE IF NOT EXISTS upgrade_flags (
   id INTEGER PRIMARY KEY AUTOINCREMENT, level INTEGER NOT NULL, call_sid TEXT NOT NULL, n INTEGER NOT NULL,
   reason TEXT NOT NULL, at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS calls_caller_started ON calls (caller_hash, started_at);
+CREATE TABLE IF NOT EXISTS callers (
+  caller_hash TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE,
+  handle_source TEXT NOT NULL CHECK (handle_source IN ('auto', 'precall', 'claim')),
+  hidden INTEGER NOT NULL DEFAULT 0, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wins (
+  code TEXT PRIMARY KEY, call_sid TEXT NOT NULL UNIQUE, caller_hash TEXT NOT NULL, level INTEGER NOT NULL,
+  turns INTEGER NOT NULL, outcome TEXT NOT NULL, minted_at TEXT NOT NULL, claimed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS call_tags (call_sid TEXT PRIMARY KEY, tactic TEXT, unsafe INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS spend (
+  day TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('call', 'judge')), usd REAL NOT NULL, PRIMARY KEY (day, kind)
+);
+CREATE TABLE IF NOT EXISTS blocklist (caller_hash TEXT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS latch (name TEXT PRIMARY KEY, closed INTEGER NOT NULL, reason TEXT, at TEXT NOT NULL);
 `;
 
 export function openDb(path: string): Db {
@@ -40,7 +57,7 @@ export const nowIso = (): string => new Date().toISOString();
 // Call-path writes (WP1). Failures are logged, never thrown into the call.
 export interface CallRow { callSid: string; callerHash: string; level: number; liveToken: string; model: string; startedAt: string }
 
-function safely(what: string, fn: () => void): void {
+export function safely(what: string, fn: () => void): void {
   try {
     fn();
   } catch (e) {

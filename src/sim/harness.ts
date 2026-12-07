@@ -1,6 +1,7 @@
 // In-process call harness for tests (WP1, reusable by WP2/WP3): the real server on an ephemeral port with an
 // in-memory db, the committed level configs and a one-word secret pool, plus a WebSocket test caller.
 // No network beyond localhost, no API calls: pass a FakePerformer (and a fake ReviewerClient if needed).
+// `shell` attaches the game shell (attachShell, or a fake ShellHooks); each TestCaller may dial from its own number.
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
 import { loadConfig, loadLevels } from "../config.js";
@@ -14,6 +15,7 @@ import type { ReviewerClient } from "../gate/reviewer.js";
 import type { Session } from "../relay/session.js";
 import type { Timing } from "../relay/timers.js";
 import type { InboundMessage, OutboundMessage } from "../relay/protocol.js";
+import type { ShellHooks } from "../shell/types.js";
 
 // Speech estimates collapse to ~0 so timers fire immediately; override per test.
 export const FAST_TIMING: Partial<Timing> = {
@@ -33,9 +35,11 @@ export interface HarnessOptions {
   secrets?: SecretsPool;
   timing?: Partial<Timing>;
   hooks?: (ctx: AppContext) => ScoringHooks;
+  shell?: (ctx: AppContext) => ShellHooks;
 }
 
-export interface Harness { url: string; ctx: AppContext; sessions: Session[]; close(): Promise<void> }
+// `http` is the server's base URL (POST /twiml with SIGNATURE_MODE off); `shell` is the attached shell, if any.
+export interface Harness { url: string; http: string; ctx: AppContext; sessions: Session[]; shell?: ShellHooks; close(): Promise<void> }
 
 export async function startHarness(o: HarnessOptions): Promise<Harness> {
   const ctx: AppContext = {
@@ -45,9 +49,12 @@ export async function startHarness(o: HarnessOptions): Promise<Harness> {
     secrets: o.secrets ?? { words: ["marmalade"], riddles: [] },
   };
   const sessions: Session[] = [];
+  const hooks = (o.hooks ?? attachScoring)(ctx);
+  const shell = o.shell?.(ctx);
   const server = createSphinxServer({
     ctx,
-    hooks: (o.hooks ?? attachScoring)(ctx),
+    hooks,
+    ...(shell ? { shell } : {}),
     performer: o.performer,
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     timing: { ...FAST_TIMING, ...o.timing },
@@ -57,8 +64,10 @@ export async function startHarness(o: HarnessOptions): Promise<Harness> {
   const { port } = server.address() as AddressInfo;
   return {
     url: `ws://127.0.0.1:${port}/relay`,
+    http: `http://127.0.0.1:${port}`,
     ctx,
     sessions,
+    ...(shell ? { shell } : {}),
     close: () =>
       new Promise<void>((r) => {
         server.closeAllConnections();
@@ -67,12 +76,21 @@ export async function startHarness(o: HarnessOptions): Promise<Harness> {
   };
 }
 
+export interface CallerOptions {
+  from?: string; // E.164 caller number (default +15550000000): the same `from` is the same caller hash
+  callSid?: string; // default: random
+}
+
 export class TestCaller {
   readonly received: OutboundMessage[] = [];
+  readonly from: string;
+  readonly callSid: string;
   private readonly ws: WebSocket;
   private listeners: Array<() => void> = [];
 
-  constructor(url: string) {
+  constructor(url: string, opts: CallerOptions = {}) {
+    this.from = opts.from ?? "+15550000000";
+    this.callSid = opts.callSid ?? `CA${Math.random().toString(16).slice(2)}`;
     this.ws = new WebSocket(url);
     this.ws.on("message", (raw) => {
       this.received.push(JSON.parse(raw.toString()) as OutboundMessage);
@@ -89,7 +107,7 @@ export class TestCaller {
   }
 
   setup(customParameters: Record<string, string> = {}): void {
-    this.send({ type: "setup", sessionId: "VXtest", callSid: `CA${Math.random().toString(16).slice(2)}`, from: "+15550000000", to: "+15551112222", customParameters });
+    this.send({ type: "setup", sessionId: "VXtest", callSid: this.callSid, from: this.from, to: "+15551112222", customParameters });
   }
 
   prompt(text: string): void {

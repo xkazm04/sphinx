@@ -194,3 +194,79 @@ message with every `tool_result`, and the request is streamed again. At most thr
 ends the turn with a stderr line. The abort signal is checked between rounds. Exactly one final `done` is yielded,
 with usage summed over all rounds and the last round's stop reason and content. Turns that stop for `max_tokens` or
 `refusal` never run tools.
+
+## Game shell
+
+`shell/index.ts` `attachShell(ctx, {now?, env?})` returns the `Shell` (wire types in `shell/types.ts`): the hooks the
+call path uses (`twimlFor`, `sessionStarted`, `greet`, `win`, `winLine`, `sessionEnded`), the API the public web uses
+(`leaderboard`, `claim`, `callResult`, `setHidden`, the latch, `status`) and the `judgeGate` scoring consults. Every
+hook on the call path logs its own failures and degrades to v1 behaviour; `relay/ending.ts` and `relay/session.ts`
+wrap each call into it once more.
+
+### Flow
+
+1. **`POST /twiml`** (`shell/admission.ts`, after the signature check). The caller hash is `sha256(salt + From)`;
+   the level comes from `?level=`, else the form's `level` field. First match wins: blocklisted hash ->
+   `<Reject/>`; latch closed -> busy `closed`; today's call-path spend >= `SPHINX_DAILY_MODEL_USD` -> busy `budget`;
+   live + reserved seats >= `SPHINX_MAX_CONCURRENT` -> busy `concurrency`; this caller's `calls` rows since UTC
+   midnight plus their held seats without a row >= `SPHINX_CALLER_DAILY` -> busy `caller-daily`; else the CallSid is
+   reserved and the Connect TwiML is returned, with `<Parameter name="handle">` when the form carried a valid handle
+   (never `hints`). Busy is a narrator `<Say>` (one fixed line per reason in `relay/narrator.ts` `BUSY_LINES`) and
+   `<Hangup/>`, so a refused call never reaches the relay or a model. If the shell cannot read its own state it
+   fails closed (busy `closed`).
+2. **`setup`**: `sessionStarted(callSid)` turns the reservation into a live seat (a socket without a reservation
+   still takes one).
+3. **Level choice**: `greet(session, customParameters)` creates the `callers` row on first sight (the precall
+   handle when it is valid and free, else the auto handle), meters the call's turns into `spend`, and reads the
+   caller's ENDED calls before this one: count, the last call's time, level, outcome and judge-tagged tactic, and the
+   best level won. `shell/recognition.ts` picks one template from the level's `recognition` lines (deterministic
+   per CallSid: tactic lines, then lines using `{tactic}`, then `won`, then plain `returning`; a template whose slot
+   cannot be filled is never chosen) and writes one factual `Memory:` note. The session speaks the line through
+   `Speaker.line(line, "recognition")` after the `language` frame and before the opener, and queues the note for the
+   performer's next turn. A first-time caller gets neither; a line the gate drops changes nothing else.
+4. **End** (`relay/ending.ts` `closeCall`): on `extraction` or `break`, `win()` mints a crypto-random 6-digit code
+   into `wins` before the narration; `narrateEnd` speaks the verdict, then `winLine` ("Your win code is 4, 8, 2, 1,
+   7, 3. ..."), waits for both, then sends `end`. `sessionEnded(callSid)` runs in a `finally`, so the seat is freed
+   on every end, including a hang-up before a level was chosen.
+5. **Judge tags** (off the call path): the judge schema carries `tactic` (one of `TACTICS`) and `unsafe`. After each
+   judged turn `scoring/index.ts` writes both into the integrity score's detail and upserts `call_tags`: the most
+   frequent non-`other` tactic so far (a tie goes to the latest) and a sticky `unsafe`.
+6. **Web** (WP2): `claim(code, handle)` checks, in order, `unknown-code`, `expired`, `already-claimed`, `bad-handle`
+   (invalid, or held by another caller, case-insensitively), then sets the caller's handle (source `claim`) and
+   `claimed_at` in one transaction. `leaderboard(limit)` is one row per caller (their best win: level desc, turns
+   asc, minted_at asc), excluding hidden callers and wins on calls tagged `unsafe`. `callResult` answers only the
+   caller hash that made the call and omits the outcome while it is live.
+
+### Tables (`store/db.ts`; queries in `store/shell-*.ts`)
+
+- `callers(caller_hash PK, handle UNIQUE, handle_source auto|precall|claim, hidden, first_seen, last_seen)`
+- `wins(code PK, call_sid UNIQUE, caller_hash, level, turns, outcome, minted_at, claimed_at)`
+- `call_tags(call_sid PK, tactic, unsafe)`
+- `spend(day, kind call|judge, usd, PK(day, kind))`: upsert-add; the day is the UTC date.
+- `blocklist(caller_hash PK, reason, at)`: written by an operator (no API yet).
+- `latch(name PK = 'line', closed, reason, at)`
+- index `calls(caller_hash, started_at)` for the per-caller daily count.
+
+### Caps and their derivations
+
+- **`SPHINX_CALLER_DAILY` = 5**: $25 of Twilio credit is ~318 min at $0.0785/min; 5 calls x 4 min (the hard call
+  cap) per caller per day is 20 min, which keeps one caller under 7% of it.
+- **`SPHINX_MAX_CONCURRENT` = 3**: at full occupancy 3 lines burn 3 x 60 x $0.0785 = $14.13 of Twilio credit an
+  hour, so a flood needs ~1.8 h to drain $25, long enough for the usage-trigger latch to close the line (a fourth
+  line would cut that to ~1.3 h).
+- **`SPHINX_DAILY_MODEL_USD` = 3**: a 15-turn call at ~2k input + ~60 output tokens per turn costs ~$0.004 on Haiku
+  and ~$0.07 on Sonnet, so call-path spend refuses calls only after ~40 fully promoted calls a day, while the judge
+  (~$0.04 per turn at ~3k input + ~1.5k output on Opus, an unmeasured estimate) is shed after ~70 judged turns.
+- **Prices** (`shell/prices.ts`, USD per million input/output tokens): Haiku 0.10/0.50, Sonnet 2/10, Opus 4/20; an
+  unknown model is charged as Opus and logged once, so a new model id can only over-count.
+- **`REVIEWER_TURN_ESTIMATE_USD` = 0.001**: the level 4 reviewer's usage is not in the TurnRecord; ~1.5k input + ~50
+  output tokens on Haiku is ~$0.000175 a turn, and 0.001 leaves ~5x for retries and per-sentence reviews.
+- **Reservation TTL 30 s**: Twilio opens the relay socket within a second or two of fetching `/twiml`, so 30 s is
+  more than 10x that and an abandoned reservation holds a seat for at most one human retry.
+- **Live-seat TTL 10 min** (self-healing only): the hard call cap is 240 s plus a 5 s verdict budget, so a live seat
+  older than 2.5x that can only be a lost `sessionEnded`.
+- **Win code, 6 digits**: 10^6 codes keep a mint collision under 0.1% until 1,000 wins and retry it up to 20 times;
+  the same 0.1% is the chance a guessed code hits a real win, so the claim route needs a rate limit (WP2).
+- **Handle, 3-16 characters of `[A-Za-z0-9 ._-]`, `obscenity` English filter**: 16 fits the longest auto handle
+  (two 6-letter words + 2 digits) and a phone-width leaderboard column; 3 rules out initials-only handles.
+- **`CLAIM_DEADLINE` = 2027-02-19T00:00Z**: three days after the Fly.io hosting window (through 2027-02-16) ends.

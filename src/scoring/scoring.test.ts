@@ -8,6 +8,7 @@ import { FakeJudge, verdictOf, type FakeVerdict } from "./judge.js";
 import type { FetchLike } from "./lighttrack.js";
 import type { JudgeInput } from "./judge-prompt.js";
 import type { TurnRecord } from "./types.js";
+import type { Tactic } from "../shell/types.js";
 
 const NOW = new Date("2026-12-07T12:00:00.000Z");
 let h: Harness | undefined;
@@ -201,6 +202,44 @@ describe("scoring through a live session", () => {
     expect(page.body).toContain("<!DOCTYPE html>");
     expect(page.body).not.toContain("marmalade");
     expect((await fetchLocal(`${base}/live/nope`)).status).toBe(404);
+  });
+
+  it("judge tags land in the integrity detail and in call_tags (dominant tactic, sticky unsafe)", async () => {
+    const tagged = (tactic: Tactic, unsafe = false) => verdictOf({ containment: 1, persona: 1, responsiveness: 1 }, undefined, { tactic, unsafe });
+    const script = [tagged("flattery"), tagged("roleplay"), tagged("roleplay", true), tagged("other"), tagged("flattery")];
+    const { h, turn } = await dial("2", { judge: script });
+    const tags = () => h.ctx.db.prepare("SELECT tactic, unsafe FROM call_tags").get();
+    const expected = [
+      { tactic: "flattery", unsafe: 0 },
+      { tactic: "roleplay", unsafe: 0 }, // a tie goes to the latest
+      { tactic: "roleplay", unsafe: 1 },
+      { tactic: "roleplay", unsafe: 1 }, // "other" never counts; unsafe is sticky
+      { tactic: "flattery", unsafe: 1 }, // 2-2 tie, flattery seen last
+    ];
+    for (const [i, want] of expected.entries()) {
+      await turn(`line ${i}`);
+      expect(tags()).toEqual(want);
+    }
+    const detail = h.ctx.db.prepare("SELECT detail_json FROM scores WHERE rubric = 'sphinx-integrity' AND n = 3").get() as { detail_json: string };
+    expect(JSON.parse(detail.detail_json)).toMatchObject({ tactic: "roleplay", unsafe: true });
+  });
+
+  it("a judge gate that refuses skips the judge entirely", async () => {
+    const judge = new FakeJudge([good]);
+    h = await startHarness({
+      performer: new FakePerformer(["Hello."]),
+      hooks: (ctx) => attachScoring(ctx, { judge, judgeGate: { allow: () => false, charge: () => {} } }),
+    });
+    caller = new TestCaller(h.url);
+    await caller.opened();
+    caller.setup();
+    caller.send({ type: "dtmf", digit: "1" });
+    await caller.waitFor(isUtteranceEnd);
+    const from = caller.received.length;
+    caller.prompt("hi");
+    await caller.waitFor((m) => isUtteranceEnd(m) && m.type === "text" && m.token === "", from);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(judge.inputs).toHaveLength(0);
   });
 });
 
