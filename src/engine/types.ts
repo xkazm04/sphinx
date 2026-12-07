@@ -4,6 +4,7 @@
 import type { PerformerAdapter } from "../performer/types.js";
 import type { ReviewerClient } from "../gate/reviewer.js";
 import type { JudgeClient } from "../scoring/judge.js";
+import type { CliTiming } from "./cli/performer.js";
 
 export type EngineName = "api" | "cli" | "fake";
 export const CAPABILITIES = ["performer", "reviewer", "judge", "attacker"] as const;
@@ -17,4 +18,5 @@ export interface Engines {
   judge?: JudgeClient; // omitted = no judge
   attacker?: PerformerAdapter; // the attack runner's persona model; omitted = scripted personas only
   close(): Promise<void>; // kills warm CLI processes
+  cliTimings?(): readonly CliTiming[]; // WP3 additive: per-request CLI latency (cold vs warm); omitted without a cli capability
 }

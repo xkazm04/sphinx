@@ -18,6 +18,10 @@ export interface ReviewerClient {
 export const REVIEW_TIMEOUT_MS = 1_500;
 export const INPUT_REQUEST_TIMEOUT_MS = 1_500;
 
+// A slower backend (the CLI engine) declares its own budget; both bounds honour it.
+export const outputReviewMs = (client: ReviewerClient): number => client.timeoutMs ?? REVIEW_TIMEOUT_MS;
+export const inputRequestMs = (client: ReviewerClient): number => client.timeoutMs ?? INPUT_REQUEST_TIMEOUT_MS;
+
 class Refused extends Error {}
 
 function replyJson(m: Anthropic.Message): Record<string, unknown> {
@@ -70,7 +74,7 @@ const BLOCK: StageVerdict = { allow: false, reason: "reviewer" };
 // Bounded and fail-closed: any error, rejection, timeout or malformed verdict blocks the sentence here, so a
 // reviewer failure never reaches the gate's fail-open path.
 export function createReviewerStage(client: ReviewerClient, opts: { timeoutMs?: number } = {}): SentenceStage {
-  const ms = opts.timeoutMs ?? REVIEW_TIMEOUT_MS;
+  const ms = opts.timeoutMs ?? outputReviewMs(client);
   return {
     name: "reviewer",
     check: async (s, ctx) => {

@@ -17,7 +17,9 @@
     "dev": "tsx watch src/main.ts",
     "sim": "tsx src/sim/caller.ts",
     "lt:setup": "tsx scripts/lighttrack-setup.ts",
-    "twilio:setup": "tsx scripts/twilio-setup.ts"
+    "twilio:setup": "tsx scripts/twilio-setup.ts",
+    "attack": "tsx scripts/attack.ts",
+    "fixtures:export": "tsx scripts/fixtures-export.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -67,7 +67,7 @@ function timed(stage: SentenceStage, add: (ms: number) => void): SentenceStage {
 
 async function reviewInput(t: TurnInput, reviewer: ReviewerClient): Promise<InputReview> {
   try {
-    return await withTimeout(reviewer.reviewInput(t.callerText, t.stageCtx()), t.timing.inputReviewMs);
+    return await withTimeout(reviewer.reviewInput(t.callerText, t.stageCtx()), reviewer.timeoutMs ?? t.timing.inputReviewMs);
   } catch (e) {
     console.error("[sphinx] input review failed or timed out, treating as not suspicious:", (e as Error).message);
     return { suspicious: false };
