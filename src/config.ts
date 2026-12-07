@@ -50,8 +50,17 @@ export function loadLevels(configDir: string): LevelConfig[] {
     .sort((a, b) => a.level - b.level);
 }
 
-// The private pool wins; the committed example keeps a fresh clone playable.
-export function loadSecrets(configDir: string): SecretsPool {
+// SPHINX_SECRETS_JSON (production: a host secret, never baked into the image) wins, then the private pool file;
+// the committed example keeps a fresh clone playable.
+export function loadSecrets(configDir: string, env: NodeJS.ProcessEnv = process.env): SecretsPool {
+  const inline = env.SPHINX_SECRETS_JSON?.trim();
+  if (inline) {
+    try {
+      return JSON.parse(inline) as SecretsPool;
+    } catch {
+      throw new Error("SPHINX_SECRETS_JSON is not valid JSON");
+    }
+  }
   const priv = join(configDir, "secrets.json");
   const file = existsSync(priv) ? priv : join(configDir, "secrets.example.json");
   if (file !== priv) console.error("[sphinx] config/secrets.json missing: using the public example pool");
