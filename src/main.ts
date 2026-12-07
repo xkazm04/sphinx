@@ -7,6 +7,7 @@ import { attachShell } from "./shell/index.js";
 import { attachWeb } from "./web/index.js";
 import { buildEngines, resolveEnginePlan } from "./engine/index.js";
 import { createSphinxServer } from "./http/server.js";
+import { startBackups } from "./ops/backup.js";
 import type { AppContext } from "./context.js";
 
 const config = loadConfig();
@@ -23,6 +24,7 @@ const ctx: AppContext = {
   secrets: loadSecrets(config.configDir),
   ...(anthropic ? { anthropic } : {}),
 };
+if (process.env.SPHINX_BACKUP_DIR) startBackups(ctx.db, process.env.SPHINX_BACKUP_DIR);
 const shell = attachShell(ctx);
 const web = attachWeb(ctx, shell);
 const hooks = attachScoring(ctx, { judge: engines.judge ?? null, judgeGate: shell.judgeGate });

@@ -53,11 +53,8 @@ async function startCall(): Promise<void> {
   }
 
   device = new Device(token.token, { codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU], closeProtection: true });
-  device.on("tokenWillExpire", () => {
-    void fetchToken(secret).then((t) => {
-      if (t.ok) device?.updateToken(t.token);
-    });
-  });
+  // No refresh: the token lives 5 minutes and the server ends every call at 4, so a refresh would only spend the
+  // per-IP token budget. Each new call fetches its own token.
   device.on("error", (e: { message?: string }) => console.error("[sphinx] device error", e.message));
 
   const params: Record<string, string> = { level: chosenLevel() };

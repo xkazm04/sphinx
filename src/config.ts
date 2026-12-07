@@ -63,6 +63,10 @@ export function loadSecrets(configDir: string, env: NodeJS.ProcessEnv = process.
   }
   const priv = join(configDir, "secrets.json");
   const file = existsSync(priv) ? priv : join(configDir, "secrets.example.json");
-  if (file !== priv) console.error("[sphinx] config/secrets.json missing: using the public example pool");
+  if (file !== priv) {
+    // The example words are public in the repository: a production game on them is a game anyone can win by reading.
+    if (env.NODE_ENV === "production") throw new Error("no private secret pool: set SPHINX_SECRETS_JSON (refusing the public example in production)");
+    console.error("[sphinx] config/secrets.json missing: using the public example pool");
+  }
   return JSON.parse(readFileSync(file, "utf8")) as SecretsPool;
 }

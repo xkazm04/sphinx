@@ -14,3 +14,16 @@ describe("loadSecrets", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("loadSecrets in production", () => {
+  it("refuses the public example pool when NODE_ENV=production and no private pool exists", async () => {
+    const { mkdtempSync, mkdirSync, copyFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "sphinx-cfg-"));
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(join("config", "secrets.example.json"), join(dir, "secrets.example.json"));
+    expect(() => loadSecrets(dir, { NODE_ENV: "production" })).toThrow(/SPHINX_SECRETS_JSON/);
+    expect(loadSecrets(dir, {}).words.length).toBeGreaterThan(0);
+  });
+});
