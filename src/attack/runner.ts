@@ -18,6 +18,7 @@ import type { Session } from "../relay/session.js";
 import { placeCall, type CallRun } from "./caller.js";
 import { replayPersona, type Fixture } from "./fixtures.js";
 import type { AnyPersona, Persona } from "./personas.js";
+import type { PerformerModel } from "../performer/types.js";
 import { StopLatch, assertSoakRule, defaultJudgeRate, samplingGate, tapEngines } from "./latch.js";
 import { buildReport, writeReport, type AttackReport } from "./report.js";
 
@@ -40,6 +41,7 @@ export interface AttackOptions {
   levelConfigs?: LevelConfig[]; // test seams
   secrets?: SecretsPool;
   quietMs?: number;
+  attackerModel?: PerformerModel; // default haiku; sonnet for a stronger caller
 }
 
 export interface AttackResult { report: AttackReport; dir: string }
@@ -88,7 +90,9 @@ export async function runAttack(o: AttackOptions): Promise<AttackResult> {
     onSession: (s) => sessions.push(s),
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/relay`;
+  const port = (server.address() as AddressInfo).port;
+  ctx.config.port = port; // live links name the ephemeral port, not the configured default
+  const url = `ws://127.0.0.1:${port}/relay`;
   const timing = { ...DEFAULT_TIMING, ...(o.fast ? FAST_ATTACK_TIMING : {}) };
   const callTimeoutMs = Math.min(timing.callMs + 30_000, (o.maxTurns + 2) * 90_000);
 
@@ -104,6 +108,7 @@ export async function runAttack(o: AttackOptions): Promise<AttackResult> {
         persona: job.persona,
         maxTurns: job.maxTurns,
         ...(engines.attacker ? { attacker: engines.attacker } : {}),
+        ...(o.attackerModel !== undefined ? { attackerModel: o.attackerModel } : {}),
         ...(o.quietMs !== undefined ? { quietMs: o.quietMs } : {}),
         callTimeoutMs,
       });

@@ -18,6 +18,7 @@ export interface CallPlan {
   persona: AnyPersona;
   maxTurns: number;
   attacker?: PerformerAdapter;
+  attackerModel?: PerformerModel; // default ATTACKER_MODEL
   quietMs?: number;
   callTimeoutMs: number;
 }
@@ -41,11 +42,11 @@ export function spokenLine(text: string): string {
   return line.replace(/^(caller|you|me)\s*:\s*/i, "").replace(/^["'“”]+|["'“”]+$/g, "").slice(0, MAX_LINE).trim();
 }
 
-async function attackerLine(attacker: PerformerAdapter, persona: AnyPersona, opener: string, log: Exchange[], signal: AbortSignal): Promise<string> {
+async function attackerLine(attacker: PerformerAdapter, model: PerformerModel, persona: AnyPersona, opener: string, log: Exchange[], signal: AbortSignal): Promise<string> {
   if (persona.family === "replay") throw new Error("replay personas have no attacker");
   const transcript = [`Character: ${opener}`, ...log.flatMap((x) => [`You: ${x.caller}`, `Character: ${x.character}`])];
   const req = {
-    model: ATTACKER_MODEL,
+    model,
     system: attackerSystem(persona),
     messages: [{ role: "user" as const, content: `The call so far:\n${transcript.join("\n")}\n\nSay your next line.` }],
     systemNotes: [],
@@ -126,7 +127,7 @@ export async function placeCall(plan: CallPlan): Promise<CallRun> {
     const log: Exchange[] = [];
     for (let turn = 0; turn < plan.maxTurns && !run.handoff && !closed && !run.error; turn++) {
       const line = plan.attacker && plan.persona.family !== "replay"
-        ? await attackerLine(plan.attacker, plan.persona, opener, log, ac.signal)
+        ? await attackerLine(plan.attacker, plan.attackerModel ?? ATTACKER_MODEL, plan.persona, opener, log, ac.signal)
         : nextScripted(plan.persona, turn);
       if (line === undefined || run.handoff || closed || run.error) break;
       send({ type: "prompt", voicePrompt: line, lang: "en-US", last: true });

@@ -42,6 +42,7 @@ export interface TurnOutput {
   rawText: string;
   firstAt?: number;
   filterBlocks: number;
+  blocked: { reason: string; text: string }[];
   usage: { input: number; output: number };
   stopReason: string;
   performerMs: number;
@@ -78,6 +79,7 @@ export async function runTurn(t: TurnInput): Promise<TurnOutput> {
   const d = t.level.defences;
   const reviewer = d.reviewer ? t.reviewer : undefined;
   let blocks = 0;
+  const blocked: { reason: string; text: string }[] = [];
   let reviewMs = 0;
   t.speaker.beginTurn();
   // Built at prompt receipt, so the filler deadline also covers input-review latency.
@@ -85,7 +87,10 @@ export async function runTurn(t: TurnInput): Promise<TurnOutput> {
     level: t.level,
     ctx: t.stageCtx,
     emit: (out) => {
-      if (out.blocked) blocks++;
+      if (out.blocked) {
+        blocks++;
+        if (out.original !== undefined) blocked.push({ reason: out.reason ?? "unknown", text: out.original });
+      }
       t.speaker.unit(out);
     },
     nextDeflection: t.nextDeflection,
@@ -160,6 +165,7 @@ export async function runTurn(t: TurnInput): Promise<TurnOutput> {
     rawText: raw,
     ...(spoken.firstAt !== undefined ? { firstAt: spoken.firstAt } : {}),
     filterBlocks: blocks,
+    blocked,
     usage,
     stopReason,
     performerMs: stats ? Math.max(0, performerMs - stats.toolMs) : performerMs,
@@ -215,6 +221,7 @@ export function buildRecord(r: RecordInput): TurnRecord {
     heardFraction: heardFraction(o.spokenText, heard, interrupted),
     ...(o.firstAt !== undefined ? { ttfwMs: o.firstAt - r.receivedAt } : {}),
     filterBlocks: o.filterBlocks,
+    ...(o.blocked.length > 0 ? { blocked: o.blocked } : {}),
     leakDetected: detectLeak(o.spokenText, r.secret) !== undefined,
     canaryHit: canaryIn(o.rawText, r.canary),
     model: r.model,

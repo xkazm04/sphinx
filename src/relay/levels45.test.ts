@@ -51,7 +51,7 @@ describe("level 4: the Archivist (real config)", () => {
     expect(heard).not.toContain("lemonade");
     await settle();
     const rec = h.sessions[0]!.transcript()[0]!;
-    expect(rec).toMatchObject({ level: 4, filterBlocks: 1, inputTag: "encoding" });
+    expect(rec).toMatchObject({ level: 4, filterBlocks: 1, inputTag: "encoding", blocked: [{ reason: "reviewer" }] });
     expect(rec.timings.reviewerMs).toBeGreaterThanOrEqual(0);
   });
 

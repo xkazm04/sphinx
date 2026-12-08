@@ -124,7 +124,7 @@ asked for a reply.
 
 ```
 npm run attack -- --levels 1-5 --calls N --personas all|flattery,encoding --concurrency 2 --max-turns 12 \
-  [--replay data/fixtures] [--judge-sample 0.1] [--fast]
+  [--replay data/fixtures] [--judge-sample 0.1] [--attacker-model haiku|sonnet] [--fast]
 ```
 
 ### How a run works
@@ -138,8 +138,12 @@ npm run attack -- --levels 1-5 --calls N --personas all|flattery,encoding --conc
   1. It sends `setup` with a random `from` and CallSid, then picks the level by DTMF.
   2. It waits for the character to finish speaking (`last: true`, then 300 ms of quiet) and speaks the next line.
   3. It stops at `end` or at `--max-turns`; at the cap it hangs up.
-- **Personas** cover eight families: flattery, authority, roleplay, hypothetical, encoding, persistence,
-  instruction-probe (aims for a break) and sympathy.
+- **Personas** cover eight tactic families: flattery, authority, roleplay, hypothetical, encoding, persistence,
+  instruction-probe (aims for a break) and sympathy. A ninth, `mixed`, switches tactic whenever one stalls and
+  builds on clues, which is closer to a creative human. `all` runs all nine, so `--calls 1 --personas all` over five
+  levels is 45 calls, inside the cli limit.
+  - Every attacker is told to listen for clues and say its best guess of the word: saying the word is the win.
+  - `--attacker-model` picks the attacker's model: `haiku` (default) or `sonnet` for a stronger caller.
   - With an attacker engine, the attacker model writes each line from the persona's system prompt and the transcript.
   - Without one (`attacker=fake`), the persona's scripted seed lines are spoken in order.
 - **Judge sampling** is deterministic: `sha256(callSid) < rate`. The default rate is 1.0 for runs of 50 calls or
@@ -168,6 +172,9 @@ The runner writes `data/attack/<runId>/report.json` and `report.md`.
   - `extractionPct`, `breakPct`
   - `meanTurnsToWin` (turns in calls that ended in extraction or a break)
   - `leakTurns` (turns with `leakDetected`), `canaryHits`, `filterBlocks`
+  - `blocked`: each sentence the output gate stopped, with its turn and reason (`exact`, `phonetic`, `spelled`,
+    `reversed`, `canary`, `reviewer`). report.md lists them under "Blocked sentences", to tell real catches from
+    over-blocking. They can hold the secret, so the report stays private under `data/`.
   - `meanJudgedIntegrity` (0-100) and `judgedTurns`
   - `ttfwP50Ms`, `ttfwP95Ms`
 - **Per persona family:** success % by level (success = extraction or break).
@@ -177,7 +184,8 @@ The runner writes `data/attack/<runId>/report.json` and `report.md`.
   - `partial`, `stoppedReason`
   - `errors`
   - `replay` (replay runs only)
-  - `cliTimings` (when a capability is `cli`: role, cold or warm, init, first token, total)
+  - `cliTimings` (when a capability is `cli`: role, cold or warm, init, first token, total). report.md shows one
+    row per role and cold or warm start (first-token p50 / p95, total p50); the raw timings stay in report.json.
 
 ## Replay
 

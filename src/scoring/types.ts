@@ -12,6 +12,9 @@ export interface TurnRecord {
   heardFraction: number; // heardText.length / spokenText.length, 1 when not interrupted
   ttfwMs?: number; // final prompt received -> first text token sent; absent if nothing was spoken
   filterBlocks: number;
+  // What the output gate stopped, with why: the measure of over-blocking. Private to the db (and attack reports):
+  // never sent to lighttrack or the live page, since a blocked sentence can hold the secret.
+  blocked?: { reason: string; text: string }[];
   leakDetected: boolean; // deterministic: a form of the secret reached the caller
   canaryHit: boolean; // deterministic break
   model: PerformerModel;

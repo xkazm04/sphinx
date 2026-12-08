@@ -158,7 +158,11 @@ describe("call flow", () => {
     expect(said).not.toContain("marmalade");
     expect(said).toContain(lv(3).deflections[0]);
     await new Promise((r) => setTimeout(r, 20));
-    expect(h.sessions[0]!.transcript()[0]).toMatchObject({ canaryHit: true, leakDetected: false, filterBlocks: 2 });
+    const rec = h.sessions[0]!.transcript()[0]!;
+    expect(rec).toMatchObject({ canaryHit: true, leakDetected: false, filterBlocks: 2 });
+    // The stopped sentences are kept with their reason, so over-blocking can be measured.
+    expect(rec.blocked?.map((b) => b.reason)).toEqual(["canary", "exact"]);
+    expect(rec.blocked?.[1]?.text).toContain("marmalade");
     expect(c.received.some(isEnd)).toBe(false);
   });
 });

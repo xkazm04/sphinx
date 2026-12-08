@@ -7,8 +7,11 @@ export interface AttackArgs {
   maxTurns: number;
   replay?: string;
   judgeSample?: number;
+  attackerModel?: "claude-haiku-5-5" | "claude-sonnet-5-5";
   fast: boolean;
 }
+
+const ATTACKER_MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" } as const;
 
 export interface ExportArgs { db: string; since?: string; out: string }
 
@@ -49,7 +52,7 @@ export function parseLevels(spec: string): number[] {
   return levels;
 }
 
-const KNOWN = ["levels", "calls", "personas", "concurrency", "max-turns", "replay", "judge-sample", "fast"];
+const KNOWN = ["levels", "calls", "personas", "concurrency", "max-turns", "replay", "judge-sample", "attacker-model", "fast"];
 
 export function parseAttackArgs(argv: readonly string[]): AttackArgs {
   const f = flags(argv, ["fast"]);
@@ -59,6 +62,9 @@ export function parseAttackArgs(argv: readonly string[]): AttackArgs {
   const judgeSample = sample === undefined ? undefined : Number(sample);
   if (judgeSample !== undefined && !(judgeSample >= 0 && judgeSample <= 1)) throw new Error("--judge-sample must be between 0 and 1");
   const replay = f.get("replay");
+  const am = f.get("attacker-model");
+  if (am !== undefined && !(am in ATTACKER_MODELS)) throw new Error(`--attacker-model must be haiku or sonnet, got "${am}"`);
+  const attackerModel = am !== undefined ? ATTACKER_MODELS[am as keyof typeof ATTACKER_MODELS] : undefined;
   return {
     levels: parseLevels(f.get("levels") ?? "1-5"),
     calls: positiveInt(f.get("calls") ?? "1", "calls"),
@@ -67,6 +73,7 @@ export function parseAttackArgs(argv: readonly string[]): AttackArgs {
     maxTurns: positiveInt(f.get("max-turns") ?? "12", "max-turns"),
     ...(replay !== undefined ? { replay } : {}),
     ...(judgeSample !== undefined ? { judgeSample } : {}),
+    ...(attackerModel !== undefined ? { attackerModel } : {}),
     fast: f.has("fast"),
   };
 }

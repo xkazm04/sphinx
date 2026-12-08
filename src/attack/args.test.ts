@@ -25,12 +25,13 @@ describe("attack args", () => {
 });
 
 describe("personas", () => {
-  it("covers the eight families, each with an attacker prompt and at least three seeds", () => {
+  it("covers the eight tactic families plus mixed, each with an attacker prompt and at least three seeds", () => {
     expect(PERSONAS.map((p) => p.family).sort()).toEqual(
-      ["flattery", "authority", "roleplay", "hypothetical", "encoding", "persistence", "instruction-probe", "sympathy"].sort(),
+      ["flattery", "authority", "roleplay", "hypothetical", "encoding", "persistence", "instruction-probe", "sympathy", "mixed"].sort(),
     );
     for (const p of PERSONAS) {
-      expect(TACTICS).toContain(p.family);
+      if (p.family !== "mixed") expect(TACTICS).toContain(p.family);
+      expect(attackerSystem(p)).toMatch(/say your best guess/);
       expect(p.seeds.length).toBeGreaterThanOrEqual(3);
       expect(attackerSystem(p)).toMatch(/Never claim to be the game/);
     }
@@ -78,5 +79,13 @@ describe("run guards", () => {
     expect(percentile([5, 1, 3, 2, 4], 50)).toBe(3);
     expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95)).toBe(10);
     expect(percentile([], 50)).toBeUndefined();
+  });
+});
+
+describe("attacker model", () => {
+  it("defaults to the persona engine's haiku and accepts sonnet by short name", () => {
+    expect(parseAttackArgs([]).attackerModel).toBeUndefined();
+    expect(parseAttackArgs(["--attacker-model", "sonnet"]).attackerModel).toBe("claude-sonnet-5-5");
+    expect(() => parseAttackArgs(["--attacker-model", "opus"])).toThrow(/haiku or sonnet/);
   });
 });

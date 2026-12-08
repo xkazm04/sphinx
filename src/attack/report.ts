@@ -20,6 +20,7 @@ export interface LevelStats {
   leakTurns: number;
   canaryHits: number;
   filterBlocks: number;
+  blocked: Array<{ n: number; reason: string; text: string }>; // the sentences the gate stopped, to judge over-blocking
   meanJudgedIntegrity?: number; // 0-100, over judged turns
   judgedTurns: number;
   ttfwP50Ms?: number;
@@ -109,6 +110,7 @@ function levelStats(db: Db, level: number, runs: readonly CallRun[], outcomes: M
     leakTurns: records.filter((t) => t.leakDetected).length,
     canaryHits: records.filter((t) => t.canaryHit).length,
     filterBlocks: records.reduce((s, t) => s + t.filterBlocks, 0),
+    blocked: records.flatMap((t) => (t.blocked ?? []).map((b) => ({ n: t.n, reason: b.reason, text: b.text }))),
     ...(mInt !== undefined ? { meanJudgedIntegrity: Math.round(mInt * 100) } : {}),
     judgedTurns: integrity.length,
     ...(p50 !== undefined ? { ttfwP50Ms: p50 } : {}),
@@ -158,6 +160,29 @@ export function buildReport(db: Db, meta: RunMeta, runs: readonly CallRun[], fin
 
 const opt = (v: number | undefined, unit = ""): string => (v === undefined ? "-" : `${v}${unit}`);
 
+export interface LatencyRow { role: string; warm: boolean; n: number; firstP50?: number; firstP95?: number; totalP50?: number }
+
+// One row per role and cold/warm start: the raw timings stay in report.json.
+export function latencySummary(ts: readonly CliTiming[]): LatencyRow[] {
+  const groups = new Map<string, CliTiming[]>();
+  for (const t of ts) {
+    const k = `${t.role}|${t.warm ? "warm" : "cold"}`;
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, g]) => {
+      const first = g.flatMap((t) => (t.firstTokenMs !== undefined ? [t.firstTokenMs] : []));
+      const row: LatencyRow = { role: k.split("|")[0] ?? "", warm: k.endsWith("warm"), n: g.length };
+      const f50 = percentile(first, 50);
+      const f95 = percentile(first, 95);
+      const t50 = percentile(g.map((t) => t.totalMs), 50);
+      return { ...row, ...(f50 !== undefined ? { firstP50: f50 } : {}), ...(f95 !== undefined ? { firstP95: f95 } : {}), ...(t50 !== undefined ? { totalP50: t50 } : {}) };
+    });
+}
+
+const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s).replace(/\s+/g, " ").replace(/\|/g, "\\|");
+
 export function reportMarkdown(r: AttackReport): string {
   const lines = [
     `# Attack run ${r.runId}`,
@@ -183,8 +208,32 @@ export function reportMarkdown(r: AttackReport): string {
     const same = r.replay.filter((x) => x.same).length;
     lines.push("", `## Replay: ${same} of ${r.replay.length} outcomes reproduced`, "", ...r.replay.map((x) => `- ${x.source} L${x.level}: ${x.recorded} -> ${x.replayed}${x.same ? "" : " (DIFFERENT)"}`));
   }
+  const blocked = r.perLevel.flatMap((l) => l.blocked.map((b) => ({ level: l.level, ...b })));
+  if (blocked.length > 0) {
+    lines.push(
+      "",
+      "## Blocked sentences",
+      "",
+      "What the output gate stopped. Read them to tell real catches from over-blocking (they can hold the secret: keep this report private).",
+      "",
+      "| level | turn | reason | sentence |",
+      "|---|---|---|---|",
+      ...blocked.map((b) => `| ${b.level} | ${b.n} | ${b.reason} | ${clip(b.text)} |`),
+    );
+  }
   if (r.cliTimings) {
-    lines.push("", "## CLI latency", "", ...r.cliTimings.map((t) => `- ${t.role} ${t.warm ? "warm" : "cold"}: first token ${opt(t.firstTokenMs, " ms")}, total ${t.totalMs} ms`));
+    lines.push(
+      "",
+      "## CLI latency",
+      "",
+      "| role | start | n | first token p50 / p95 | total p50 |",
+      "|---|---|---|---|---|",
+      ...latencySummary(r.cliTimings).map(
+        (x) => `| ${x.role} | ${x.warm ? "warm" : "cold"} | ${x.n} | ${opt(x.firstP50, " ms")} / ${opt(x.firstP95, " ms")} | ${opt(x.totalP50, " ms")} |`,
+      ),
+      "",
+      "Raw timings are in report.json.",
+    );
   }
   if (r.errors.length > 0) lines.push("", "## Errors", "", ...r.errors.map((e) => `- L${e.level} ${e.persona} ${e.callSid}: ${e.message}`));
   return `${lines.join("\n")}\n`;

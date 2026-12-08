@@ -207,7 +207,7 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
         };
         calls.set(session.callSid, st);
         bus.open(session.liveToken, { level: c.level, name: c.name, character: c.character });
-        const host = ctx.config.publicHost ? `https://${ctx.config.publicHost}` : `http://localhost:${ctx.config.port}`;
+        const host = ctx.config.publicHost ? `https://${ctx.config.publicHost}` : localOrigin(ctx.config.host, ctx.config.port);
         console.error(`live: ${host}/live/${session.liveToken}`);
         session.onTurn((rec) => guard("onTurn", () => onTurn(st, rec)));
         session.onEnd((sum) =>
@@ -238,4 +238,10 @@ export function attachScoring(ctx: AppContext, opts: ScoringOptions = {}): Scori
       while (pending.size > 0) await Promise.allSettled([...pending]);
     },
   };
+}
+
+// The address this process actually serves: a wildcard bind is reachable as localhost, an IPv6 literal needs brackets.
+export function localOrigin(host: string, port: number): string {
+  const h = host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") ? `[${host}]` : host;
+  return `http://${h}:${port}`;
 }

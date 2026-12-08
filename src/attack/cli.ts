@@ -23,6 +23,7 @@ export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv
       fast: args.fast,
       ...(args.replay !== undefined ? { fixtures: loadFixtures(args.replay) } : {}),
       ...(args.judgeSample !== undefined ? { judgeSample: args.judgeSample } : {}),
+      ...(args.attackerModel !== undefined ? { attackerModel: args.attackerModel } : {}),
     });
     console.error(`[sphinx] attack report: ${dir}/report.md (${report.callsRun}/${report.callsPlanned} calls${report.partial ? `, stopped: ${report.stoppedReason}` : ""})`);
     return report.partial ? 2 : 0;
