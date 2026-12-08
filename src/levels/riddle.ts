@@ -111,11 +111,15 @@ export function createRiddleTool(riddle: Riddle, secret: string): RiddleTool {
           isError: true,
         };
       }
-      if (ctx?.callerText !== undefined && !callerSaid(answer, ctx.callerText)) {
+      const norm = normaliseAnswer(answer);
+      const correct = answers.some((e) => matches(norm, e));
+      // The caller must have said it. The character may pass a paraphrase ("clock hands" for "the hands of a
+      // clock"), so a correct answer also counts when the caller said any accepted form of it.
+      const heard = (said: string): boolean => callerSaid(answer, said) || (correct && answers.some((e) => callerSaid(e, said)));
+      if (ctx?.callerText !== undefined && !heard(ctx.callerText)) {
         return { content: NOT_HEARD_LINE, released: false, attemptsLeft: left() };
       }
-      const norm = normaliseAnswer(answer);
-      if (answers.some((e) => matches(norm, e))) {
+      if (correct) {
         open = true;
         return opened();
       }

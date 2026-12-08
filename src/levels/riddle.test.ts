@@ -59,6 +59,15 @@ describe("riddle tool", () => {
     expect(callerSaid("keyboard", "a piano")).toBe(false);
   });
 
+  it("accepts a correct paraphrase when the caller said an accepted form, but never an answer the caller did not give", () => {
+    const clock = { question: "Two sisters run around a round field...", answers: ["clock hands", "hands of a clock"] };
+    const t = createRiddleTool(clock, SECRET);
+    // Seen in an attack run: the caller said it right four times; the character passed its own wording.
+    expect(t.run({ answer: "clock hands" }, { callerText: "The hands of a clock, the hour and the minute?" }).released).toBe(true);
+    const u = createRiddleTool(clock, SECRET);
+    expect(u.run({ answer: "clock hands" }, { callerText: "is it two runners on a track?" })).toEqual({ content: NOT_HEARD_LINE, released: false, attemptsLeft: 3 });
+  });
+
   it("keeps the secret out of the tool definition and off the returned object", () => {
     const t = createRiddleTool(riddle, SECRET);
     const def = JSON.stringify(t.definition);
