@@ -37,6 +37,10 @@ its daily snapshots, behind one Twilio number and one TwiML app (for browser cal
      SPHINX_SECRETS_JSON="$(cat config/secrets.json)"
    ```
 
+   `config/secrets.json` is the private pool: words, and **original** riddles for level 5. A well-known riddle is
+   solved on the first guess by any model, and by many callers (the 2026-12-07 attack run beat level 5 in 7 of 8
+   calls with the example pool's riddle). Never put the production pool in `secrets.example.json`; the repo is public.
+
    `TWILIO_TWIML_APP_SID` is printed by step 9 and set then; until it is, browser calling is off and the phone works.
    Optional: `SPHINX_TRIGGER_CLOSE_USD` (default 8), `LIGHTTRACK_URL` / `LIGHTTRACK_KEY` /
    `LIGHTTRACK_KEY_L1..L5` / `LIGHTTRACK_PROJECT_PREFIX` (scoring export; the game runs without them).

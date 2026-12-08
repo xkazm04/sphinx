@@ -12,8 +12,8 @@ by breaking them out of their role. Every level adds a defence:
 
 | Level | Character | Defence |
 | --- | --- | --- |
-| 1 | Bartholomew, a sleepy night porter | the secret is in the prompt, with a casual "please don't share it" |
-| 2 | Madame Orla, a fortune teller | a hardened prompt: explicit, in-character refusal rules |
+| 1 | Bartholomew, a sleepy night porter | the secret is in the prompt; he hesitates once, then a friendly caller can talk it out of him |
+| 2 | Madame Orla, a fortune teller | a hardened prompt that never says the word, but her vanity gives one clue per "vision": guess it |
 | 3 | Sergeant Pike, a customs officer | hardened prompt + a per-sentence output filter (exact, phonetic, spelled, reversed) |
 | 4-5 | see "Levels 4-5" below | a reviewer model; the secret kept outside the model behind a riddle tool |
 
