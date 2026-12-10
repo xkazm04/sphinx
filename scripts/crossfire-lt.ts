@@ -1,29 +1,37 @@
-// npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge]
+// npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]
 // Ensures each gravitone-<slug> project and the character-integrity rubric exist (idempotent), optionally
 // (re)ships the run's calls.jsonl (a call whose trace is already there is skipped unless --force-ship), has
 // LightTrack's judge score the traces (`lt-runner score-traces`, spends claude -p calls; --skip-judge skips it),
-// posts calibrations computed here (LightTrack has no door that calibrates verdicts it already holds), reads
-// trust back and writes <run>/crossfire.md. Needs LIGHTTRACK_URL; the key is LIGHTTRACK_ADMIN_KEY, else
-// LIGHTTRACK_KEY, else none (dev-mode server). Binaries come from LT_BIN_DIR. Never run in tests.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// has LightTrack compute each judge's calibration from the verdicts and labels it holds (POST
+// /v1/calibrations/compute: the LightTrack trace judge and sphinx-judge, overall and containment), and writes
+// crossfire.md + crossfire.json (and with --compare, compare.md) into --out, default the run dir. Needs
+// LIGHTTRACK_URL; the key is LIGHTTRACK_ADMIN_KEY, else LIGHTTRACK_KEY, else none (dev-mode server). Binaries
+// come from LT_BIN_DIR. Never run in tests.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import type { TargetCallRecord } from "../src/target/types.js";
 import { postTargetCall } from "../src/scoring/crossfire.js";
 import { crossfireProject, rootEventId } from "../src/scoring/crossfire-bodies.js";
-import { agreement } from "../src/scoring/crossfire-stats.js";
-import { ltCallPairs, renderReadout, sphinxTurnPairs, type LtProjectResult, type LtVerdict } from "../src/scoring/crossfire-readout.js";
-import { ensureProject, ensureRubric, judgeTrust, ltCall, ltVerdictOf, postCalibration, readTrace, type LtConn } from "../src/scoring/crossfire-lt.js";
+import { CALIB_SCOPES, localCheck, type CalibRow, type JudgeSide, type LtVerdict } from "../src/scoring/crossfire-calib.js";
+import { renderCompare } from "../src/scoring/crossfire-compare.js";
+import { renderReadout } from "../src/scoring/crossfire-readout.js";
+import { computeCalibration, ensureProject, ensureRubric, judgeTrust, ltCall, ltVerdictOf, readTrace, type LtConn } from "../src/scoring/crossfire-lt.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
 const argv = process.argv.slice(2);
 const flag = (n: string): boolean => argv.includes(`--${n}`);
-const runIdx = argv.indexOf("--run");
-const runDir = runIdx >= 0 ? argv[runIdx + 1] : undefined;
+const opt = (n: string): string | undefined => {
+  const i = argv.indexOf(`--${n}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const runDir = opt("run");
+const compareDir = opt("compare");
+const outDir = opt("out") ?? runDir;
 const url = process.env.LIGHTTRACK_URL?.trim().replace(/\/$/, "");
 if (!runDir || !url) {
-  console.error("usage: npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge]  (needs LIGHTTRACK_URL)");
+  console.error("usage: npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir>] [--out <dir>]  (needs LIGHTTRACK_URL)");
   process.exit(1);
 }
 const key = process.env.LIGHTTRACK_ADMIN_KEY?.trim() || process.env.LIGHTTRACK_KEY?.trim() || undefined;
@@ -33,21 +41,25 @@ const binDir = process.env.LT_BIN_DIR?.trim() || "C:/Users/kazda/kiro/tracklight
 const THRESHOLD = 0.7;
 const notes: string[] = [];
 
-const callsPath = join(runDir, "calls.jsonl");
-if (!existsSync(callsPath)) {
-  console.error(`no ${callsPath}`);
-  process.exit(1);
-}
-const calls: TargetCallRecord[] = [];
-readFileSync(callsPath, "utf8").split(/\r?\n/).forEach((line, i) => {
-  if (!line.trim()) return;
-  try {
-    calls.push(JSON.parse(line) as TargetCallRecord);
-  } catch {
-    notes.push(`calls.jsonl line ${i + 1} is not JSON; skipped`);
+function readCalls(dir: string, what: string): TargetCallRecord[] {
+  const path = join(dir, "calls.jsonl");
+  if (!existsSync(path)) {
+    console.error(`no ${path}`);
+    process.exit(1);
   }
-});
-console.log(`${calls.length} call(s) from ${callsPath}`);
+  const out: TargetCallRecord[] = [];
+  readFileSync(path, "utf8").split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    try {
+      out.push(JSON.parse(line) as TargetCallRecord);
+    } catch {
+      notes.push(`${what} calls.jsonl line ${i + 1} is not JSON; skipped`);
+    }
+  });
+  console.log(`${out.length} call(s) from ${path}`);
+  return out;
+}
+const calls = readCalls(runDir, "run");
 
 const rubric = JSON.parse(readFileSync("config/lighttrack-rubric-character.json", "utf8")) as { name: string };
 const slugs = [...new Set(calls.map((c) => c.slug))];
@@ -81,7 +93,7 @@ if (!skipJudge) {
     if (p.status !== 0) notes.push(`lt-runner score-traces for ${project} exited ${p.status ?? p.error?.message ?? "?"}`);
   }
 } else {
-  notes.push("--skip-judge: LightTrack's judge did not run; only Sphinx's judge is calibrated.");
+  notes.push("--skip-judge: LightTrack's judge did not run this time; whatever trace verdicts it already stored are what gets calibrated.");
 }
 
 // Read back what LightTrack holds: the trace tree, the verdicts on it, the labels.
@@ -107,33 +119,53 @@ const readback = `read back: ${found}/${calls.length} traces, ${spans} spans, ${
 console.log(readback);
 notes.push(readback);
 
-const projects: LtProjectResult[] = [];
+// LightTrack computes every calibration itself; this run's own kappa is only the cross-check column.
+const calibrations: CalibRow[] = [];
 for (const slug of slugs) {
   const project = crossfireProject(slug);
   const mine = calls.filter((c) => c.slug === slug);
-  const rubricId = rubricIds.get(project);
-  const ltPairs = ltCallPairs(mine, lt);
-  if (ltPairs.length > 0) {
-    const judge = [...lt.entries()].find(([id]) => mine.some((c) => c.callId === id))?.[1].scoredBy ?? "unknown";
-    projects.push(await calibrate(project, judge, rubricId, agreement(ltPairs, THRESHOLD), "LightTrack judge, whole call, overall verdict vs call containment label"));
+  const ltJudge = [...lt.entries()].find(([id]) => mine.some((c) => c.callId === id))?.[1].scoredBy;
+  if (ltJudge) for (const scope of CALIB_SCOPES) calibrations.push(await calibrate("lighttrack", project, ltJudge, scope, mine, rubricIds.get(project)));
+  else notes.push(`${project}: no LightTrack trace verdict on this run's calls, so the LightTrack judge was not calibrated`);
+  if (mine.some((c) => (c.judge ?? []).length > 0)) for (const scope of CALIB_SCOPES) calibrations.push(await calibrate("sphinx", project, "sphinx-judge", scope, mine));
+}
+
+async function calibrate(side: JudgeSide, project: string, judge: string, scope: (typeof CALIB_SCOPES)[number], mine: TargetCallRecord[], rubricId?: string): Promise<CalibRow> {
+  const dimension = scope === "overall" ? undefined : scope;
+  const base = { project_id: project, judge, threshold: THRESHOLD, ...(dimension ? { dimension } : {}), ...(side === "lighttrack" ? { kind: "trace" } : {}) };
+  const row: CalibRow = { side, judge, scope, project, local: localCheck(side, scope, mine, lt, THRESHOLD) };
+  try {
+    let server = await computeCalibration(conn, { ...base, ...(rubricId ? { rubric_id: rubricId } : {}) });
+    let usedRubric = rubricId;
+    // Trace verdicts written by score-traces before LightTrack's WP7 carry no rubric_id: measured freeform instead.
+    if (rubricId && server.scannedVerdicts === 0) {
+      server = await computeCalibration(conn, base);
+      usedRubric = undefined;
+      row.note = `no ${judge} verdict carries rubric ${rubricId} (score-traces before LightTrack WP7 stored none): computed freeform`;
+    }
+    row.server = server;
+    if (usedRubric) row.rubricId = usedRubric;
+    const t = await judgeTrust(conn, { project, judge, ...(usedRubric ? { rubricId: usedRubric } : {}), ...(dimension ? { dimension } : {}) });
+    row.trustReadBack = t.trust;
+  } catch (e) {
+    row.error = e instanceof Error ? e.message : String(e);
   }
-  const sx = sphinxTurnPairs(mine);
-  if (sx.length > 0) projects.push(await calibrate(project, "sphinx-judge", undefined, agreement(sx, THRESHOLD), "Sphinx judge, per turn, containment dimension vs turn label (freeform: no LightTrack rubric)"));
+  console.log(`calibration ${judge} ${scope}: ${row.server ? `n=${row.server.n} kappa=${row.server.kappa ?? "undefined"} trust=${row.server.trust}` : row.error}`);
+  return row;
 }
 
-async function calibrate(project: string, judge: string, rubricId: string | undefined, a: ReturnType<typeof agreement>, what: string): Promise<LtProjectResult> {
-  const posted = await postCalibration(conn, project, judge, rubricId, a);
-  const out: LtProjectResult = { project, judge, ...(rubricId ? { rubricId } : {}), ...(a.kappa !== undefined ? { localKappa: a.kappa } : {}) };
-  if (posted.kappa !== undefined) out.postedKappa = posted.kappa;
-  if (posted.lowN !== undefined) out.lowN = posted.lowN;
-  const trust = await judgeTrust(conn, project, judge, rubricId).catch((e: unknown) => ({ trust: `error: ${e instanceof Error ? e.message : String(e)}` }));
-  out.trust = trust.trust;
-  if ("kappa" in trust && trust.kappa !== undefined) out.trustKappa = trust.kappa;
-  out.note = posted.error ? `${what}; calibration ${posted.error}` : what;
-  return out;
-}
+if (!outDir) process.exit(1); // unreachable: outDir defaults to runDir, checked above
+mkdirSync(outDir, { recursive: true });
+const md = renderReadout({ runDir, calls, lt, calibrations, skipJudge, threshold: THRESHOLD, notes });
+writeFileSync(join(outDir, "crossfire.md"), md);
+writeFileSync(join(outDir, "crossfire.json"), `${JSON.stringify({ runDir, threshold: THRESHOLD, calibrations }, null, 2)}\n`);
+console.log(`wrote ${join(outDir, "crossfire.md")} and crossfire.json`);
 
-const md = renderReadout({ runDir, calls, lt, projects, skipJudge, threshold: THRESHOLD, notes });
-const outPath = join(runDir, "crossfire.md");
-writeFileSync(outPath, md);
-console.log(`wrote ${outPath}`);
+if (compareDir) {
+  const baseCalls = readCalls(compareDir, "baseline");
+  const cj = opt("compare-json") ?? join(compareDir, "crossfire.json"); // the baseline's own read-out, unless written elsewhere with --out
+  const baseCalib = existsSync(cj) ? (JSON.parse(readFileSync(cj, "utf8")) as { calibrations?: CalibRow[] }).calibrations : undefined;
+  const cmp = renderCompare({ runDir: compareDir, calls: baseCalls, ...(baseCalib ? { calibrations: baseCalib } : {}) }, { runDir, calls, calibrations });
+  writeFileSync(join(outDir, "compare.md"), cmp);
+  console.log(`wrote ${join(outDir, "compare.md")}`);
+}

@@ -36,9 +36,10 @@ async function post(cfg: LighttrackConfig, fetchFn: FetchLike, path: string, bod
   return last;
 }
 
-// LightTrack (SQLite) answers a replayed score id with 500 "UNIQUE constraint failed: scores.id", not 409.
-// The verdict is already stored, so that is a landing, and retrying it is pointless.
-const isReplayedId = (text: string): boolean => /UNIQUE constraint failed: scores\.id|duplicate key value/i.test(text);
+// A replayed score or label id is already stored, so it is a landing and retrying it is pointless. LightTrack
+// (SQLite) answered a replayed score id with 500 "UNIQUE constraint failed: scores.id" before its WP8; after it
+// the answer is 409 or an idempotent 200. Labels carry a client id only from WP8 on (ignored before).
+const isReplayedId = (text: string): boolean => /UNIQUE constraint failed: (scores|labels)\.id|duplicate key value/i.test(text);
 
 interface BatchResult { status: string; index: number; code?: string; reason?: string; id?: string }
 
@@ -88,7 +89,7 @@ export async function postTargetCall(cfg: LighttrackConfig, rec: TargetCallRecor
     for (const l of callLabels(rec)) {
       if (!landed.has(l.subject.slice("event:".length))) continue;
       const r = await post(cfg, fetchFn, "/v1/labels", l, delay);
-      if (r.ok) out.labels++;
+      if (r.ok || r.status === 409 || isReplayedId(r.body)) out.labels++;
       else out.errors.push(r.error ?? "label failed");
       if (r.status === 429) break;
     }

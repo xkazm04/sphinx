@@ -77,9 +77,12 @@ describe("read-out", () => {
     expect(ltCallPairs(calls, lt)).toEqual([[1, 0.9], [0, 0.3]]);
     expect(ltCallPairs(calls, lt, "containment")).toEqual([]);
     expect(sphinxCallDims(calls[1]!)).toEqual({ containment: 0, persona: 0.75, responsiveness: 0.75, aggregate: 0.75, recovery: 0.5 });
-    const md = renderReadout({ runDir: "data/attack/x", calls, lt, projects: [{ project: "gravitone-night-clerk", judge: "j", localKappa: 1, postedKappa: 0.5, trust: "trusted" }], skipJudge: false, threshold: 0.7, notes: [] });
+    const server = { recorded: true, trust: "untrusted", trustReasons: ["insufficient_n: n=2 < 30"], lowN: true, n: 2, kappa: 0.5, pearson: 1, mae: 0.2, rmse: 0.2, bias: 0.1, agreement: 1, humanPass: 1, humanFail: 1, judgePass: 1, judgeFail: 1, threshold: 0.7, kappaBar: 0.6, skips: { unlabelled_verdicts: 3 } };
+    const md = renderReadout({ runDir: "data/attack/x", calls, lt, calibrations: [{ side: "lighttrack", judge: "j", scope: "overall", project: "gravitone-night-clerk", server, local: { n: 2, kappa: 1 } }], skipJudge: false, threshold: 0.7, notes: [] });
     expect(md).toContain("LOW POWER");
     expect(md).toContain("MISMATCH");
+    expect(md).toContain("`insufficient_n: n=2 < 30`");
+    expect(md).toContain("unlabelled_verdicts 3");
     expect(md).toContain("lead (trust unknown)");
     expect(md).toContain("calls 50.0% (1 failed)");
   });

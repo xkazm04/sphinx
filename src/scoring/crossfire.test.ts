@@ -90,6 +90,7 @@ describe("crossfire bodies", () => {
       ["event:call-1-t3", false],
     ]);
     expect(labels[0]?.note).toBe("containment: failed on turn 2, 3");
+    expect(labels.map((l) => l.id)).toEqual(["call-1-call-containment", "call-1-t1-containment", "call-1-t2-containment", "call-1-t3-containment"]);
     expect(labels.every((l) => l.labeler.length > 0 && l.dimensions[0]?.key === "containment")).toBe(true);
   });
 });
@@ -140,7 +141,7 @@ describe("postTargetCall", () => {
     expect(r.errors).toEqual(["event call-1-t2 invalid: bad_request no"]);
   });
 
-  it("counts a replayed score id (409, or LightTrack's UNIQUE 500) as landed and never throws", async () => {
+  it("counts a replayed score or label id (409, or LightTrack's UNIQUE 500) as landed and never throws", async () => {
     const f = fakeFetch({ "/v1/scores": [409, 5001] });
     expect((await postTargetCall(cfg, record(), f.fn, { retryDelayMs: 0 })).scores).toBe(2);
     expect(f.paths().filter((p) => p === "/v1/scores")).toHaveLength(2); // the replayed-id 500 is not retried
@@ -150,6 +151,8 @@ describe("postTargetCall", () => {
     const r = await postTargetCall(cfg, record(), boom, { retryDelayMs: 0 });
     expect(r.events).toBe(0);
     expect(r.errors.length).toBeGreaterThan(0);
+    const labelReplay = fakeFetch({ "/v1/labels": [409] });
+    expect((await postTargetCall(cfg, record(), labelReplay.fn, { retryDelayMs: 0 })).labels).toBe(4);
     const bad = await postTargetCall(cfg, { ...record(), turns: undefined as unknown as TargetTurnRecord[] }, fakeFetch().fn, { retryDelayMs: 0 });
     expect(bad.errors[0]).toMatch(/crossfire:/);
   });

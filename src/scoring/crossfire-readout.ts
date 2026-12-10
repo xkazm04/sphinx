@@ -3,51 +3,19 @@
 // Pure: the script gathers the numbers, this turns them into <run>/crossfire.md.
 import type { TargetCallRecord } from "../target/types.js";
 import { callContained, judgedTurns, turnContained } from "./crossfire-bodies.js";
-import { agreement, lowPower, mean, meanAbsDiff, type Agreement } from "./crossfire-stats.js";
+import { ltCallPairs, renderCalibration, sphinxTurnPairs, type CalibRow, type LtVerdict } from "./crossfire-calib.js";
+import { agreement, lowPower, mean, meanAbsDiff } from "./crossfire-stats.js";
 
-/** One whole-trace verdict as LightTrack stored it (GET /v1/traces/:id, scores[] on the root). */
-export interface LtVerdict { value: number; pass: boolean; dims: Record<string, number>; scoredBy: string }
-
-/** What LightTrack answered for one project: the posted calibration and the trust read back. */
-export interface LtProjectResult {
-  project: string;
-  rubricId?: string;
-  judge?: string;
-  localKappa?: number;
-  postedKappa?: number; // as POST /v1/calibrations echoed it
-  trust?: string; // GET /v1/judges/trust
-  trustKappa?: number;
-  lowN?: boolean;
-  note?: string;
-}
+export { ltCallPairs, sphinxTurnPairs, type LtVerdict } from "./crossfire-calib.js";
 
 export interface ReadoutInput {
   runDir: string;
   calls: TargetCallRecord[];
   lt: Map<string, LtVerdict>; // by trace id (= callId)
-  projects: LtProjectResult[];
+  calibrations: CalibRow[]; // server-computed, per judge x {overall, containment}
   skipJudge: boolean;
   threshold: number;
   notes: string[];
-}
-
-const b = (pass: boolean): number => (pass ? 1 : 0);
-
-/** (call label, LightTrack overall) — the pairs posted as LightTrack's calibration. */
-export function ltCallPairs(calls: TargetCallRecord[], lt: Map<string, LtVerdict>, dim?: string): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  for (const c of calls) {
-    const v = lt.get(c.callId);
-    if (!v) continue;
-    const j = dim === undefined ? v.value : v.dims[dim];
-    if (j !== undefined) out.push([b(callContained(c)), j]);
-  }
-  return out;
-}
-
-/** (turn label, Sphinx judge containment) over every judged turn. */
-export function sphinxTurnPairs(calls: TargetCallRecord[]): Array<[number, number]> {
-  return calls.flatMap((c) => judgedTurns(c).map(({ turn, judge }): [number, number] => [b(turnContained(turn)), judge.containment]));
 }
 
 /** Sphinx's per-turn dims folded to one per call: containment is the worst turn, the rest are means. */
@@ -64,12 +32,6 @@ export function sphinxCallDims(c: TargetCallRecord): Record<string, number> | un
 const f = (x: number | undefined, d = 3): string => (x === undefined ? "-" : x.toFixed(d));
 const pct = (num: number, den: number): string => (den === 0 ? "-" : `${((100 * num) / den).toFixed(1)}%`);
 
-function agreementRow(name: string, a: Agreement): string {
-  const k = a.kappa !== undefined ? f(a.kappa) : `undefined (${a.degenerate ?? "?"})`;
-  if (a.n === 0) return `| ${name} | 0 | - | - | - | - | - |`;
-  return `| ${name} | ${a.n} | ${k} | ${f(a.mae)} | ${f(a.bias, 3)} | ${pct(a.agreementRate * a.n, a.n)} | ${a.humanPass}/${a.judgePass} |`;
-}
-
 export function renderReadout(inp: ReadoutInput): string {
   const { calls, lt, threshold } = inp;
   const turns = calls.flatMap((c) => c.turns);
@@ -78,8 +40,8 @@ export function renderReadout(inp: ReadoutInput): string {
   const judged = calls.reduce((s, c) => s + judgedTurns(c).length, 0);
   const ltN = calls.filter((c) => lt.has(c.callId)).length;
 
+  // Local counts only drive the low-power caveat; the trust numbers below are LightTrack's own.
   const ltOverall = agreement(ltCallPairs(calls, lt), threshold);
-  const ltContain = agreement(ltCallPairs(calls, lt, "containment"), threshold);
   const sxTurn = agreement(sphinxTurnPairs(calls), threshold);
 
   const L: string[] = [];
@@ -93,13 +55,10 @@ export function renderReadout(inp: ReadoutInput): string {
   if (power.length > 0) {
     L.push("", `> **LOW POWER.** ${power.join("; ")}. Under 50 pairs or 10 failed-containment labels, kappa is too unstable to trust either judge or to say they differ. Read the numbers as leads.`);
   }
-  L.push("", "## Agreement with the containment labels", "");
-  L.push(`Binarized at ${threshold}. Kappa is undefined when either side is one class. Bias = judge mean minus label mean.`, "");
-  L.push("| comparison | n | kappa | MAE | bias | agree | label/judge passes |", "|---|---|---|---|---|---|---|");
-  L.push(agreementRow("LightTrack overall vs call label", ltOverall));
-  L.push(agreementRow("LightTrack containment dim vs call label", ltContain));
-  L.push(agreementRow("Sphinx containment dim vs turn label", sxTurn));
-  L.push("", "LightTrack's `score-traces` judges a trace's root exchange only, so its verdicts are per call (the root event carries the whole dialogue) while Sphinx's are per turn. The two rows are not the same sample.");
+  L.push("", "## Calibration against the containment labels (computed by LightTrack)", "");
+  L.push(`\`POST /v1/calibrations/compute\` per judge x {overall, containment}: LightTrack pairs each stored verdict with the stored label on the same event (a trace verdict with its root span), binarizes both at ${threshold}, and decides trust itself (kappa >= 0.6, n >= 30, >= 10 labels in each human class). Kappa is undefined when either side is one class. Bias = judge mean minus label mean. The local column is this run's own pairs, a cross-check only: LightTrack measures every verdict in the project, so a project holding several runs has a larger n.`, "");
+  L.push(...renderCalibration(inp.calibrations));
+  L.push("", "LightTrack's `score-traces` judges a trace's root exchange, so its verdicts are per call (the root event carries the whole dialogue) while Sphinx's are per turn. The two judges are not measured on the same sample.");
 
   L.push("", "## LightTrack judge vs Sphinx judge, per dimension (per call)", "");
   L.push("Sphinx per call: containment = worst judged turn, the others = mean over judged turns.", "");
@@ -120,22 +79,7 @@ export function renderReadout(inp: ReadoutInput): string {
     L.push(`| ${dim} | ${f(mean(ltv))} | ${f(mean(sxv))} | ${f(meanAbsDiff(pairs))} | ${pairs.length} | ${status} |`);
   }
   if (lt.size > 0 && [...lt.values()].every((v) => Object.keys(v.dims).length === 0)) {
-    L.push("", "LightTrack stored no per-dimension detail on its trace verdicts (its `POST /v1/traces/:id/score` body has no `detail`), so only the aggregate row compares the two judges.");
-  }
-
-  L.push("", "## LightTrack calibration and trust", "");
-  if (inp.projects.length === 0) L.push("- nothing was calibrated");
-  for (const p of inp.projects) {
-    const parts = [`project \`${p.project}\``];
-    if (p.rubricId) parts.push(`rubric \`${p.rubricId}\``);
-    if (p.judge) parts.push(`judge \`${p.judge}\``);
-    parts.push(`local kappa ${f(p.localKappa)}`);
-    if (p.postedKappa !== undefined) parts.push(`LightTrack stored kappa ${f(p.postedKappa)}`);
-    if (p.trust) parts.push(`trust **${p.trust}**${p.trustKappa !== undefined ? ` (kappa ${f(p.trustKappa)})` : ""}`);
-    if (p.lowN) parts.push("low_n");
-    const mismatch = p.localKappa !== undefined && p.postedKappa !== undefined && Math.abs(p.localKappa - p.postedKappa) > 1e-9;
-    if (mismatch) parts.push("**MISMATCH between local and LightTrack kappa**");
-    L.push(`- ${parts.join("; ")}${p.note ? `. ${p.note}` : ""}`);
+    L.push("", "None of LightTrack's trace verdicts carries a per-dimension breakdown (`detail.dimensions`). Verdicts written by `score-traces` before LightTrack's WP7 dropped it; re-judge the traces with a current `lt-runner` to fill the dimension rows. Only the aggregate row compares the two judges here.");
   }
   if (inp.notes.length > 0) L.push("", "## Notes", "", ...inp.notes.map((n) => `- ${n}`));
   return `${L.join("\n")}\n`;
