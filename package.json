@@ -17,6 +17,7 @@
     "dev": "tsx watch src/main.ts",
     "sim": "tsx src/sim/caller.ts",
     "lt:setup": "tsx scripts/lighttrack-setup.ts",
+    "lt:crossfire": "tsx scripts/crossfire-lt.ts",
     "twilio:setup": "tsx scripts/twilio-setup.ts",
     "attack": "tsx scripts/attack.ts",
     "fixtures:export": "tsx scripts/fixtures-export.ts",
