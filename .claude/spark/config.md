@@ -37,7 +37,7 @@ One AskUserQuestion call of up to 4 questions.
 - Operator accepts recommended options on architecture forks quickly; spend questions on policy and trade-offs, not plumbing.
 - Operator takes the FULL capability set when offered (both sparks); scope questions are for ordering and sequencing, not trimming.
 - Money questions land best with the arithmetic in the question ($25 = ~318 min = ~80 calls).
-- A test-harness spark is a product-hardening spark to this operator: offer "build the target too" and "improve the tool under test too" as options (crossfire: he chose an authored example game via Other, and the full tool-improvement round over "fix blockers").
+- A test-harness spark is a product-hardening spark to this operator: offer "build the target too" and "improve the tool under test too" as options (crossfire: the operator chose an authored example game via Other, and the full tool-improvement round over "fix blockers").
 - Fix rounds are best gated AFTER a measured baseline, as a mid-build question wave whose options carry the measured numbers.
 
 ## Skill improvement log
