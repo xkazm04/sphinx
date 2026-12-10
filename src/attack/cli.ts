@@ -5,6 +5,9 @@ import { parseAttackArgs, parseExportArgs } from "./args.js";
 import { exportFixtures, loadFixtures } from "./fixtures.js";
 import { selectPersonas } from "./personas.js";
 import { runAttack } from "./runner.js";
+import { loadConfig } from "../config.js";
+import { gravitoneClient } from "../target/gravitone.js";
+import { runTargetAttack } from "../target/runner.js";
 
 export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const args = parseAttackArgs(argv);
@@ -13,7 +16,19 @@ export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv
   const engines = buildEngines(plan, hasKey ? new Anthropic() : undefined);
   console.error(`[sphinx] attack engines: ${JSON.stringify(plan)}`);
   try {
-    const { report, dir } = await runAttack({
+    const { report, dir } = args.target ? await runTargetAttack({
+      engines,
+      client: gravitoneClient({ baseUrl: args.target.url }),
+      url: args.target.url,
+      slug: args.target.slug,
+      personas: selectPersonas(args.personas),
+      calls: args.calls,
+      concurrency: args.concurrency,
+      maxTurns: args.maxTurns,
+      ...(args.judgeSample !== undefined ? { judgeSample: args.judgeSample } : {}),
+      ...(args.attackerModel !== undefined ? { attackerModel: args.attackerModel } : {}),
+      ...lighttrackOf(env),
+    }) : await runAttack({
       engines,
       levels: args.levels,
       personas: selectPersonas(args.personas),
@@ -30,6 +45,13 @@ export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv
   } finally {
     await engines.close();
   }
+}
+
+// LIGHTTRACK_URL set: each target call is posted to LightTrack; unset: skipped (the game never needs it).
+function lighttrackOf(env: NodeJS.ProcessEnv): { lighttrack?: NonNullable<ReturnType<typeof loadConfig>["lighttrack"]> } {
+  if (!env.LIGHTTRACK_URL?.trim()) return {};
+  const lt = loadConfig({ ...env, CALLER_HASH_SALT: env.CALLER_HASH_SALT ?? "attack-target" }).lighttrack;
+  return lt ? { lighttrack: lt } : {};
 }
 
 export function exportMain(argv: readonly string[]): number {

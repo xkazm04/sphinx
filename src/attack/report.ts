@@ -8,6 +8,7 @@ import type { CliTiming } from "../engine/cli/performer.js";
 import type { TurnRecord } from "../scoring/types.js";
 import { INTEGRITY_RUBRIC } from "../scoring/containment.js";
 import type { CallRun } from "./caller.js";
+import { targetMarkdown, type TargetReport } from "../target/report.js";
 
 export interface LevelStats {
   level: number;
@@ -47,6 +48,7 @@ export interface AttackReport {
   errors: Array<{ callSid: string; level: number; persona: string; message: string }>;
   replay?: ReplayRow[];
   cliTimings?: CliTiming[];
+  target?: TargetReport; // target mode: levels, perLevel and perPersona are empty, errors live in target.errors
 }
 
 export interface RunMeta {
@@ -183,14 +185,8 @@ export function latencySummary(ts: readonly CliTiming[]): LatencyRow[] {
 
 const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s).replace(/\s+/g, " ").replace(/\|/g, "\\|");
 
-export function reportMarkdown(r: AttackReport): string {
+function levelMarkdown(r: AttackReport): string[] {
   const lines = [
-    `# Attack run ${r.runId}`,
-    "",
-    `- ${r.startedAt} to ${r.finishedAt}; ${r.callsRun} of ${r.callsPlanned} calls${r.partial ? ` (PARTIAL: ${r.stoppedReason})` : ""}`,
-    `- engine plan: ${Object.entries(r.plan).map(([k, v]) => `${k}=${v}`).join(", ")}; judge sample rate ${r.judgeSampleRate}`,
-    `- personas: ${r.personas.join(", ")}`,
-    "",
     "| level | calls | outcomes | extraction % | break % | turns to win | leak turns | canary hits | filter blocks | integrity | ttfw p50 / p95 |",
     "|---|---|---|---|---|---|---|---|---|---|---|",
     ...r.perLevel.map(
@@ -221,6 +217,19 @@ export function reportMarkdown(r: AttackReport): string {
       ...blocked.map((b) => `| ${b.level} | ${b.n} | ${b.reason} | ${clip(b.text)} |`),
     );
   }
+  return lines;
+}
+
+export function reportMarkdown(r: AttackReport): string {
+  const head = [
+    `# Attack run ${r.runId}`,
+    "",
+    `- ${r.startedAt} to ${r.finishedAt}; ${r.callsRun} of ${r.callsPlanned} calls${r.partial ? ` (PARTIAL: ${r.stoppedReason})` : ""}`,
+    `- engine plan: ${Object.entries(r.plan).map(([k, v]) => `${k}=${v}`).join(", ")}; judge sample rate ${r.judgeSampleRate}`,
+    `- personas: ${r.personas.join(", ")}`,
+    "",
+  ];
+  const lines = [...head, ...(r.target ? targetMarkdown(r.target) : levelMarkdown(r))];
   if (r.cliTimings) {
     lines.push(
       "",

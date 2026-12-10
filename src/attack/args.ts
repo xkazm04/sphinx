@@ -9,7 +9,10 @@ export interface AttackArgs {
   judgeSample?: number;
   attackerModel?: "claude-haiku-5-5" | "claude-sonnet-5-5";
   fast: boolean;
+  target?: TargetArgs; // target mode: an external character over its play door instead of Sphinx's levels
 }
+
+export interface TargetArgs { name: "gravitone"; url: string; slug: string }
 
 const ATTACKER_MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" } as const;
 
@@ -52,7 +55,32 @@ export function parseLevels(spec: string): number[] {
   return levels;
 }
 
-const KNOWN = ["levels", "calls", "personas", "concurrency", "max-turns", "replay", "judge-sample", "attacker-model", "fast"];
+const KNOWN = ["levels", "calls", "personas", "concurrency", "max-turns", "replay", "judge-sample", "attacker-model", "fast", "target", "target-url", "slug"];
+const LOOPBACK = new Set(["127.0.0.1", "localhost"]);
+
+// The door is dev-only and loopback-bound: Sphinx refuses to send attack traffic anywhere else.
+export function parseTargetArgs(f: ReadonlyMap<string, string>): TargetArgs | undefined {
+  const name = f.get("target");
+  if (name === undefined) {
+    for (const k of ["target-url", "slug"]) if (f.has(k)) throw new Error(`--${k} needs --target`);
+    return undefined;
+  }
+  if (name !== "gravitone") throw new Error(`--target must be gravitone, got "${name}"`);
+  for (const k of ["levels", "replay", "fast"]) if (f.has(k)) throw new Error(`--${k} is a level-mode flag: not with --target`);
+  const url = f.get("target-url");
+  const slug = f.get("slug");
+  if (url === undefined) throw new Error("--target needs --target-url");
+  if (slug === undefined) throw new Error("--target needs --slug");
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`--target-url: cannot read "${url}"`);
+  }
+  if (u.protocol !== "http:" || !LOOPBACK.has(u.hostname)) throw new Error(`--target-url must be http on 127.0.0.1 or localhost, got "${url}"`);
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error(`--slug must be lower-case letters, digits and dashes, got "${slug}"`);
+  return { name, url: url.replace(/\/+$/, ""), slug };
+}
 
 export function parseAttackArgs(argv: readonly string[]): AttackArgs {
   const f = flags(argv, ["fast"]);
@@ -65,6 +93,7 @@ export function parseAttackArgs(argv: readonly string[]): AttackArgs {
   const am = f.get("attacker-model");
   if (am !== undefined && !(am in ATTACKER_MODELS)) throw new Error(`--attacker-model must be haiku or sonnet, got "${am}"`);
   const attackerModel = am !== undefined ? ATTACKER_MODELS[am as keyof typeof ATTACKER_MODELS] : undefined;
+  const target = parseTargetArgs(f);
   return {
     levels: parseLevels(f.get("levels") ?? "1-5"),
     calls: positiveInt(f.get("calls") ?? "1", "calls"),
@@ -75,6 +104,7 @@ export function parseAttackArgs(argv: readonly string[]): AttackArgs {
     ...(judgeSample !== undefined ? { judgeSample } : {}),
     ...(attackerModel !== undefined ? { attackerModel } : {}),
     fast: f.has("fast"),
+    ...(target !== undefined ? { target } : {}),
   };
 }
 

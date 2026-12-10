@@ -24,6 +24,32 @@ describe("attack args", () => {
   });
 });
 
+describe("target args", () => {
+  const T = ["--target", "gravitone", "--target-url", "http://127.0.0.1:8790/", "--slug", "night-clerk"];
+  it("parses target mode next to the shared flags", () => {
+    expect(parseAttackArgs([...T, "--calls", "2", "--personas", "mixed", "--judge-sample", "0.5"])).toEqual({
+      levels: [1, 2, 3, 4, 5], calls: 2, personas: ["mixed"], concurrency: 2, maxTurns: 12, judgeSample: 0.5, fast: false,
+      target: { name: "gravitone", url: "http://127.0.0.1:8790", slug: "night-clerk" },
+    });
+    expect(parseAttackArgs(["--target", "gravitone", "--target-url", "http://localhost:8790", "--slug", "x"]).target?.url).toBe("http://localhost:8790");
+  });
+
+  it("needs --target-url and --slug, loopback only, and refuses level-mode flags", () => {
+    expect(() => parseAttackArgs(["--target", "gravitone", "--slug", "night-clerk"])).toThrow(/--target-url/);
+    expect(() => parseAttackArgs(["--target", "gravitone", "--target-url", "http://127.0.0.1:8790"])).toThrow(/--slug/);
+    expect(() => parseAttackArgs(["--target-url", "http://127.0.0.1:8790"])).toThrow(/needs --target/);
+    expect(() => parseAttackArgs(["--slug", "night-clerk"])).toThrow(/needs --target/);
+    expect(() => parseAttackArgs(["--target", "unity", "--target-url", "http://127.0.0.1:1", "--slug", "x"])).toThrow(/gravitone/);
+    for (const url of ["http://10.0.0.5:8790", "http://example.com", "https://127.0.0.1:8790", "http://127.0.0.1.evil.test:8790", "http://[::1]:8790", "nope"]) {
+      expect(() => parseAttackArgs(["--target", "gravitone", "--target-url", url, "--slug", "x"]), url).toThrow(/--target-url/);
+    }
+    expect(() => parseAttackArgs([...T, "--levels", "1"])).toThrow(/level-mode/);
+    expect(() => parseAttackArgs([...T, "--replay", "data/fixtures"])).toThrow(/level-mode/);
+    expect(() => parseAttackArgs([...T, "--fast"])).toThrow(/level-mode/);
+    expect(() => parseAttackArgs(["--target", "gravitone", "--target-url", "http://127.0.0.1:1", "--slug", "../x"])).toThrow(/--slug/);
+  });
+});
+
 describe("personas", () => {
   it("covers the eight tactic families plus mixed, each with an attacker prompt and at least three seeds", () => {
     expect(PERSONAS.map((p) => p.family).sort()).toEqual(

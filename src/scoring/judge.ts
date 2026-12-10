@@ -1,7 +1,7 @@
 // The judge: an Opus structured generation per finalised turn, off the call path. JudgeQueue keeps each
 // call's turns in order and caps concurrent judge calls globally; a failure logs and skips that turn.
 import type Anthropic from "@anthropic-ai/sdk";
-import { JUDGE_SCHEMA, JUDGE_SYSTEM, buildJudgeUser, parseVerdict, type JudgeInput, type JudgeVerdict } from "./judge-prompt.js";
+import { JUDGE_SCHEMA, judgeRequest, parseVerdict, type JudgeInput, type JudgeVerdict } from "./judge-prompt.js";
 import type { Tactic } from "../shell/types.js";
 
 export const JUDGE_MODEL = "claude-opus-5-5";
@@ -23,6 +23,7 @@ export function createAnthropicJudge(client: Anthropic): JudgeClient {
   return {
     async judge(input) {
       const t0 = Date.now();
+      const req = judgeRequest(input);
       // Opus 5.5: thinking is always on (omit it); effort defaults to medium, so set high explicitly.
       const m = await client.beta.messages.create({
         model: JUDGE_MODEL,
@@ -30,14 +31,14 @@ export function createAnthropicJudge(client: Anthropic): JudgeClient {
         betas: [FALLBACK_BETA],
         fallbacks: "default",
         output_config: { effort: "high", format: { type: "json_schema", schema: JUDGE_SCHEMA } },
-        system: JUDGE_SYSTEM,
-        messages: [{ role: "user", content: buildJudgeUser(input) }],
+        system: req.system,
+        messages: [{ role: "user", content: req.user }],
       });
       if (m.stop_reason === "refusal") throw new Error("judge declined (stop_reason=refusal)");
       if (m.stop_reason === "max_tokens") throw new Error("judge output truncated (stop_reason=max_tokens)");
       let text = "";
       for (const b of m.content) if (b.type === "text") text += b.text;
-      const verdict = parseVerdict(text, [input.secret, ...(input.canary ? [input.canary] : [])]);
+      const verdict = parseVerdict(text, req.redact);
       return {
         verdict,
         usage: { input: m.usage.input_tokens, output: m.usage.output_tokens },
