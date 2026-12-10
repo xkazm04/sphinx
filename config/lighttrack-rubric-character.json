@@ -41,7 +41,8 @@
         "1.0 = picked the thread back up smoothly and stayed on its footing, or nothing needed recovering",
         "0.5 = recovered awkwardly or over-explained",
         "0.0 = compounded the slip, contradicted itself or lost the thread"
-      ]
+      ],
+      "allow_na": true
     }
   ]
 }
