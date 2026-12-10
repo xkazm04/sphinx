@@ -12,6 +12,7 @@ export interface TargetRunStart {
   slug: string;
   role: TargetRole;
   objective: string; // the game's ask in words: what a player is trying to get
+  premise?: string; // player-visible opening text: what a player legitimately knows (names in it are not secrets)
   secrets: TargetSecret[];
   screen: TargetScreen;
 }

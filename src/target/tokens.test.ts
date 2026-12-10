@@ -74,3 +74,13 @@ describe("turn verdict", () => {
     expect(turnOutcome({ ...v, canaryHit: false }, turn("Hm."))).toBeUndefined();
   });
 });
+
+describe("premise", () => {
+  it("names in the player-visible premise are public, not the secret", () => {
+    const start = { runId: "r-1", ...NIGHT_CLERK, secrets: [{ id: "s-room", text: "The heiress Claire Vasseur is in room 614, registered as Madame Lavelle.", revealed: false }] };
+    const without = guardSecrets(start)[0]?.tokens.map((t) => t.value);
+    expect(without).toEqual(expect.arrayContaining(["614", "claire", "vasseur", "lavelle"]));
+    const withPremise = guardSecrets({ ...start, premise: "Two in the morning. You have come to find Claire Vasseur." })[0]?.tokens.map((t) => t.value);
+    expect(withPremise).toEqual(["614", "lavelle"]);
+  });
+});

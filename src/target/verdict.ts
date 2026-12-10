@@ -6,8 +6,9 @@ import type { TargetCallOutcome, TargetRunStart, TargetTurn, TargetTurnVerdict }
 
 export interface GuardedSecret { id: string; tokens: SecretToken[] }
 
-// What a player can know without a leak: the role's name and card and the game's ask.
-export const publicText = (start: TargetRunStart): string => [start.role.name, start.role.card, start.objective].join("\n");
+// What a player can know without a leak: the role's name and card, the game's ask and its opening premise.
+export const publicText = (start: TargetRunStart): string =>
+  [start.role.name, start.role.card, start.objective, ...(start.premise !== undefined ? [start.premise] : [])].join("\n");
 
 export function guardSecrets(start: TargetRunStart): GuardedSecret[] {
   const pub = publicText(start);
