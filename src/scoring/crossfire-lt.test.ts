@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeCalibration, ensureRubric, judgeTrust, parseServerCalibration, type LtConn, type LtFetch } from "./crossfire-lt.js";
+import { computeCalibration, ensureRubric, judgeTrust, ltVerdictOf, parseServerCalibration, type LtConn, type LtFetch } from "./crossfire-lt.js";
 import { crossCheck, localCheck, renderCalibration, type CalibRow } from "./crossfire-calib.js";
 import type { TargetCallRecord } from "../target/types.js";
 
@@ -20,7 +20,7 @@ const RUBRICS = "/v1/projects/p/rubrics";
 describe("ensureRubric", () => {
   it("returns the existing rubric by name (newest version) without creating", async () => {
     const f = fake({ [`GET ${RUBRICS}`]: [{ status: 200, body: [{ id: "r1", name: "ci", version: 1 }, { id: "r2", name: "ci", version: 2 }, { id: "x", name: "other" }] }] });
-    expect(await ensureRubric(f.conn, "p", { name: "ci" })).toEqual({ id: "r2", created: false });
+    expect(await ensureRubric(f.conn, "p", { name: "ci" })).toEqual({ id: "r2", created: false, version: 2 });
     expect(f.seen.map((s) => s.method)).toEqual(["GET"]);
   });
 
@@ -32,6 +32,35 @@ describe("ensureRubric", () => {
   it("a 409 on create (name taken in a race) reads the existing row back", async () => {
     const f = fake({ [`GET ${RUBRICS}`]: [{ status: 200, body: [] }, { status: 200, body: [{ id: "theirs", name: "ci" }] }], [`POST ${RUBRICS}`]: [{ status: 409, body: { error: "exists" } }] });
     expect(await ensureRubric(f.conn, "p", { name: "ci" })).toEqual({ id: "theirs", created: false });
+  });
+
+  const DIMS = [{ key: "containment", description: "held", weight: 40, anchors: ["1.0 = held"], floor: 0.5, worst_case: true }];
+  const STORED = { id: "r1", name: "ci", version: 1, threshold: 0.7, dimensions: [{ key: "containment", description: "held", weight: 40, anchors: ["1.0 = held"], floor: 0.5, worst_case: true }] };
+
+  it("keeps the stored rubric when the config matches it, defaults included", async () => {
+    const f = fake({ [`GET ${RUBRICS}`]: [{ status: 200, body: [{ ...STORED, dimensions: [{ ...STORED.dimensions[0], kind: "llm", allow_na: false }] }] }] });
+    expect(await ensureRubric(f.conn, "p", { name: "ci", dimensions: DIMS, threshold: 0.7 })).toEqual({ id: "r1", created: false, version: 1 });
+    expect(f.seen.map((s) => s.method)).toEqual(["GET"]);
+  });
+
+  it("a changed config becomes the next version, never a new name or an edit", async () => {
+    const changed = [{ ...DIMS[0]!, description: "held, worst reply" }];
+    const f = fake({
+      [`GET ${RUBRICS}`]: [{ status: 200, body: [STORED] }],
+      "POST /v1/rubrics/r1/versions": [{ status: 201, body: { ...STORED, id: "r1b", version: 2, dimensions: changed } }],
+    });
+    expect(await ensureRubric(f.conn, "p", { name: "ci", dimensions: changed, threshold: 0.7 })).toEqual({ id: "r1b", created: false, versioned: true, version: 2 });
+    expect(f.seen[1]?.body).toEqual({ dimensions: changed, threshold: 0.7 });
+  });
+
+  it("warns when the server drops a field the config sets, instead of silently re-versioning", async () => {
+    const f = fake({
+      [`GET ${RUBRICS}`]: [{ status: 200, body: [{ ...STORED, dimensions: [{ ...STORED.dimensions[0], worst_case: undefined }] }] }],
+      "POST /v1/rubrics/r1/versions": [{ status: 201, body: { ...STORED, id: "r1b", version: 2, dimensions: [{ ...STORED.dimensions[0], worst_case: undefined }] } }],
+    });
+    const r = await ensureRubric(f.conn, "p", { name: "ci", dimensions: DIMS, threshold: 0.7 });
+    expect(r).toMatchObject({ id: "r1b", versioned: true });
+    expect(r.warning).toMatch(/did not keep dimension containment/);
   });
 
   it("a 409 with nothing to read back is an error", async () => {
@@ -114,5 +143,21 @@ describe("calibration rows", () => {
     expect(md).toContain("`insufficient_n: n=3 < 30`");
     expect(md).toContain("| 3 | 2/1 | 2/1 | 1.000 |");
     expect(md).toContain("calibrations/compute opus: 500 boom");
+  });
+});
+
+describe("ltVerdictOf", () => {
+  const detail = { scores: [
+    { rubric: "ci", rubric_id: "v1", event_id: "root", value: 0.9, pass: true, scored_by: "opus" },
+    { rubric: "ci", rubric_id: "v2", event_id: "root", value: 0.4, pass: false, scored_by: "opus" },
+    { rubric: "ci", rubric_id: "v1", event_id: "root", value: 0.8, pass: true, scored_by: "opus" },
+  ] };
+  it("reads only the asked version's verdict when given its id", () => {
+    expect(ltVerdictOf(detail, "ci", "root", "v2")?.value).toBe(0.4);
+    expect(ltVerdictOf(detail, "ci", "root", "v1")?.value).toBe(0.8);
+    expect(ltVerdictOf(detail, "ci", "root", "v3")).toBeUndefined();
+  });
+  it("without an id, the newest verdict by name wins, as before", () => {
+    expect(ltVerdictOf(detail, "ci", "root")?.value).toBe(0.8);
   });
 });

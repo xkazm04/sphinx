@@ -22,7 +22,7 @@ import { CALIB_SCOPES, localCheck, type CalibRow, type JudgeSide, type LtVerdict
 import { renderCompare } from "../src/scoring/crossfire-compare.js";
 import { renderReadout } from "../src/scoring/crossfire-readout.js";
 import { SEED_LEAK_PREFIX, seedPositives } from "../src/scoring/crossfire-seed.js";
-import { computeCalibration, ensureProject, ensureRubric, judgeTrust, ltCall, ltVerdictOf, readTrace, type LtConn } from "../src/scoring/crossfire-lt.js";
+import { computeCalibration, ensureProject, ensureRubric, judgeTrust, ltCall, ltVerdictOf, readTrace, type LtConn, type RubricSpec } from "../src/scoring/crossfire-lt.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -81,7 +81,7 @@ if (calls.some((c) => (c.target ?? "gravitone") !== target)) {
 }
 const RUBRIC_FILES: Record<string, string> = { gravitone: "config/lighttrack-rubric-character.json", kp: "config/lighttrack-rubric-interviewer.json" };
 const TARGET_LABELS: Record<string, string> = { gravitone: "Gravitone", kp: "KP interview" };
-const rubric = JSON.parse(readFileSync(RUBRIC_FILES[target] ?? RUBRIC_FILES.gravitone!, "utf8")) as { name: string };
+const rubric = JSON.parse(readFileSync(RUBRIC_FILES[target] ?? RUBRIC_FILES.gravitone!, "utf8")) as RubricSpec;
 const slugs = [...new Set(calls.map((c) => c.slug))];
 const projectOf = (slug: string): string => crossfireProject(slug, target);
 const rubricIds = new Map<string, string>();
@@ -90,7 +90,11 @@ for (const slug of slugs) {
   console.log(`project ${project}: ${await ensureProject(conn, project, `${TARGET_LABELS[target] ?? target} ${slug} (Sphinx crossfire)`)}`);
   const r = await ensureRubric(conn, project, rubric);
   rubricIds.set(project, r.id);
-  console.log(`  rubric ${rubric.name}: ${r.id}${r.created ? " (created)" : ""}`);
+  console.log(`  rubric ${rubric.name}: ${r.id}${r.created ? " (created)" : r.versioned ? ` (new version ${r.version ?? "?"})` : ""}`);
+  if (r.warning) {
+    console.log(`  WARNING: ${r.warning}`);
+    notes.push(`rubric ${rubric.name} on ${project}: ${r.warning}`);
+  }
 }
 
 if (flag("ship") || flag("force-ship")) {
@@ -127,7 +131,7 @@ for (const rec of calls) {
   found++;
   spans += countSpans(t.detail.spans);
   sphinxScores += ((t.detail.scores ?? []) as Array<{ rubric?: string }>).filter((s) => s.rubric === "sphinx-judge").length;
-  const v = ltVerdictOf(t.detail, rubric.name, rootEventId(rec.callId));
+  const v = ltVerdictOf(t.detail, rubric.name, rootEventId(rec.callId), rubricIds.get(projectOf(rec.slug)));
   if (v) lt.set(rec.callId, v);
 }
 let labels = 0;

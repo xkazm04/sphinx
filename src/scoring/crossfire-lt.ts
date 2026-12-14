@@ -33,7 +33,10 @@ export async function ensureProject(c: LtConn, id: string, name: string): Promis
   return "created";
 }
 
-interface RubricRow { id: string; name: string; version?: number }
+interface RubricDim { key: string; description: string; weight?: number; anchors?: string[]; floor?: number | null; kind?: string; allow_na?: boolean; worst_case?: boolean }
+interface RubricRow { id: string; name: string; version?: number; dimensions?: RubricDim[]; threshold?: number }
+export interface RubricSpec { name: string; dimensions?: RubricDim[]; threshold?: number }
+export interface EnsuredRubric { id: string; created: boolean; version?: number; versioned?: boolean; warning?: string }
 
 async function rubricByName(c: LtConn, project: string, name: string): Promise<RubricRow | undefined> {
   const list = await ltCall(c, "GET", `/v1/projects/${encodeURIComponent(project)}/rubrics`);
@@ -42,13 +45,48 @@ async function rubricByName(c: LtConn, project: string, name: string): Promise<R
   return rows.filter((r) => r.name === name).sort((a, b) => (b.version ?? 1) - (a.version ?? 1))[0];
 }
 
+/** One dimension as LightTrack would judge it, defaults filled, so a stored row and the config compare equal. */
+const canonDim = (d: RubricDim): string =>
+  JSON.stringify([d.key, d.description, d.weight ?? 1, d.anchors ?? [], d.floor ?? null, d.kind ?? "llm", d.allow_na ?? false, d.worst_case ?? false]);
+
+/** The fields of the config the stored rubric does not match: empty when they are the same rubric. */
+export function rubricDrift(want: RubricSpec, have: RubricRow): string[] {
+  const out: string[] = [];
+  if (want.threshold !== undefined && have.threshold !== undefined && want.threshold !== have.threshold) out.push("threshold");
+  if (want.dimensions) {
+    const a = want.dimensions.map(canonDim);
+    const b = (have.dimensions ?? []).map(canonDim);
+    if (a.length !== b.length) out.push("dimensions");
+    else a.forEach((x, i) => x !== b[i] && out.push(`dimension ${want.dimensions![i]!.key}`));
+  }
+  return out;
+}
+
 /**
  * Look the rubric up by name first: LightTrack before its WP8 mints a new id on every create. After WP8 a create
  * with a taken name may answer 409 (then the existing row is read back) or 200 with the existing row; both land.
+ * When the config's dimensions or threshold differ from the newest stored generation, the change becomes the next
+ * version (POST /v1/rubrics/:id/versions): a new id, so verdicts already stored keep citing what they measured and
+ * each version is calibrated on its own. A server that drops a field the config sets (an older LightTrack) would
+ * drift again on every run; that comes back as a warning instead of a version per run.
  */
-export async function ensureRubric(c: LtConn, project: string, rubric: { name: string }): Promise<{ id: string; created: boolean }> {
+export async function ensureRubric(c: LtConn, project: string, rubric: RubricSpec): Promise<EnsuredRubric> {
   const found = await rubricByName(c, project, rubric.name);
-  if (found) return { id: found.id, created: false };
+  if (found) {
+    const drift = rubricDrift(rubric, found);
+    if (drift.length === 0) return { id: found.id, created: false, ...(found.version !== undefined ? { version: found.version } : {}) };
+    const v = await ltCall(c, "POST", `/v1/rubrics/${encodeURIComponent(found.id)}/versions`, { ...(rubric.dimensions ? { dimensions: rubric.dimensions } : {}), ...(rubric.threshold !== undefined ? { threshold: rubric.threshold } : {}) });
+    if (!ok(v)) throw fail(`version rubric ${project}/${rubric.name}`, v);
+    const next = v.json as RubricRow;
+    const still = rubricDrift(rubric, next);
+    return {
+      id: next.id,
+      created: false,
+      versioned: true,
+      ...(next.version !== undefined ? { version: next.version } : {}),
+      ...(still.length ? { warning: `the server did not keep ${still.join(", ")} (an older LightTrack?): every run will mint another version until it does` } : {}),
+    };
+  }
   const r = await ltCall(c, "POST", `/v1/projects/${encodeURIComponent(project)}/rubrics`, rubric);
   if (r.status === 409) {
     const again = await rubricByName(c, project, rubric.name);
@@ -68,12 +106,17 @@ export async function readTrace(c: LtConn, traceId: string): Promise<TraceRead> 
   return { found: true, detail: r.json as Record<string, unknown> };
 }
 
-interface ScoreRow { rubric?: string; event_id?: string; kind?: string; value?: number; max?: number; pass?: boolean; scored_by?: string; detail?: { dimensions?: Array<{ key: string; value: number }> } }
+interface ScoreRow { rubric?: string; rubric_id?: string; event_id?: string; kind?: string; value?: number; max?: number; pass?: boolean; scored_by?: string; detail?: { dimensions?: Array<{ key: string; value: number }> } }
 
-/** The whole-trace verdict `score-traces` left on the root event under `rubricName`, newest wins. */
-export function ltVerdictOf(detail: Record<string, unknown>, rubricName: string, rootId: string): LtVerdict | undefined {
+/**
+ * The whole-trace verdict `score-traces` left on the root event under `rubricName`, newest wins. With `rubricId`,
+ * only that version's verdicts count: versions of one rubric share its name, and a calibration of the new version
+ * must not read the old one's verdicts. A verdict citing no id falls back to the name.
+ */
+export function ltVerdictOf(detail: Record<string, unknown>, rubricName: string, rootId: string, rubricId?: string): LtVerdict | undefined {
   const scores = (Array.isArray(detail.scores) ? detail.scores : []) as ScoreRow[];
-  const mine = scores.filter((s) => s.rubric === rubricName && s.event_id === rootId && typeof s.value === "number");
+  const sameContract = (s: ScoreRow): boolean => (rubricId && s.rubric_id ? s.rubric_id === rubricId : s.rubric === rubricName);
+  const mine = scores.filter((s) => sameContract(s) && s.event_id === rootId && typeof s.value === "number");
   const s = mine[mine.length - 1];
   if (!s || s.value === undefined) return undefined;
   const max = s.max && s.max > 0 ? s.max : 1;

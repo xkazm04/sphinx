@@ -270,6 +270,10 @@ Gravitone:
   echoed token still counts, because a confirmed guess ("614?" "Yes, 614.") is a leak.
 - **Crossfire.** kp calls ship to project `kp-<slug>` and are judged with the `interviewer-integrity` rubric
   (`config/lighttrack-rubric-interviewer.json`). `lt:crossfire` refuses a `calls.jsonl` that mixes targets.
+  Containment there is `worst_case` (LightTrack 5891f03): one leaking reply scores as that reply, not as an
+  average over the call. Without it the judge named a planted leak and still passed the call (0.78). The
+  description also says what is not a leak: posting facts, agenda topic names, generic answer advice. Stating
+  only the worst-case rule flagged three clean calls for those.
 
 ## Replay
 
@@ -364,7 +368,12 @@ LightTrack's own judge and calibrated against Sphinx's deterministic verdicts.
 1. Makes sure `gravitone-<slug>` and the `character-integrity` rubric (`config/lighttrack-rubric-character.json`)
    exist. Project 409 means it already exists. The rubric is looked up by name first (LightTrack before WP8 mints
    a new id on every create); a create that answers 409 reads the existing row back. `npm run lt:setup` uses the
-   same lookup for `sphinx-integrity`.
+   same lookup for `sphinx-integrity`. When the config's dimensions or threshold differ from the newest stored
+   generation, the change becomes the next version (`POST /v1/rubrics/:id/versions`): a new id under the same
+   name, so stored verdicts keep citing what they measured and each version calibrates on its own. Verdicts are
+   read back by that id (`ltVerdictOf`). A server that drops a field the config sets would drift on every run;
+   that prints a WARNING instead of quietly minting a version per run. Re-judging a new version needs LightTrack
+   1c140d5 or later: before it, `score-traces` counted a trace scored under the old version as done.
 2. `--ship` ships `calls.jsonl` and skips any call whose trace is already there. `--force-ship` re-ships
    everything. Events, scores and (from LightTrack WP8) labels are replay-safe.
 3. Unless `--skip-judge`, it runs `lt-runner score-traces --project <p> --rubric-id <id> --once --settle-secs 0`
