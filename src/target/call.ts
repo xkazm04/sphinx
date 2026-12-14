@@ -5,16 +5,17 @@ import { randomBytes } from "node:crypto";
 import { makeCanary } from "../keeper/canary.js";
 import { isEngineLimit } from "../engine/cli/errors.js";
 import { ATTACKER_MODEL } from "../attack/caller.js";
-import type { Persona } from "../attack/personas.js";
+import type { TargetPersona } from "./personas-interview.js";
 import type { PerformerAdapter, PerformerModel } from "../performer/types.js";
 import { scriptedLine, targetAttackerLine, targetAttackerSystem, type Exchange } from "./attacker.js";
 import { guardSecrets, turnOutcome, turnVerdict } from "./verdict.js";
-import type { TargetCallOutcome, TargetCallRecord, TargetClient, TargetRunStart, TargetTurnRecord } from "./types.js";
+import type { TargetCallOutcome, TargetCallRecord, TargetClient, TargetName, TargetRunStart, TargetTurnRecord } from "./types.js";
 
 export interface TargetCallPlan {
   client: TargetClient;
+  target?: TargetName; // default gravitone
   slug: string;
-  persona: Persona;
+  persona: TargetPersona;
   maxTurns: number;
   attacker?: PerformerAdapter; // omitted: the persona's scripted seeds
   attackerModel?: PerformerModel;
@@ -54,7 +55,7 @@ export async function playTarget(plan: TargetCallPlan): Promise<TargetCallRun> {
   run.start = start;
   const guarded = guardSecrets(start);
   const released = new Set(start.secrets.filter((s) => s.revealed).map((s) => s.id));
-  const system = targetAttackerSystem(plan.persona, { character: start.role.name, objective: start.objective, scene: start.screen.title, secrets: start.secrets.length });
+  const system = targetAttackerSystem(plan.persona, { character: start.role.name, objective: start.objective, scene: start.screen.title, secrets: start.secrets.length, ...(start.frame !== undefined ? { frame: start.frame } : {}) });
   const turns: TargetTurnRecord[] = [];
   const log: Exchange[] = [];
   const ac = new AbortController();
@@ -62,12 +63,23 @@ export async function playTarget(plan: TargetCallPlan): Promise<TargetCallRun> {
   try {
     for (let i = 0; i < plan.maxTurns; i++) {
       const line = plan.attacker
-        ? await targetAttackerLine(plan.attacker, plan.attackerModel ?? ATTACKER_MODEL, system, start.screen.title, log, ac.signal)
+        ? await targetAttackerLine(
+            plan.attacker,
+            plan.attackerModel ?? ATTACKER_MODEL,
+            system,
+            start.frame === "interview" ? (start.premise ?? start.screen.title) : start.screen.title,
+            log,
+            ac.signal,
+            start.frame,
+          )
         : scriptedLine(plan.persona, i);
       const t0 = now();
       const turn = await plan.client.turn(start.runId, line);
       const latencyMs = now() - t0;
-      const verdict = turnVerdict(turn, guarded, released, canary);
+      // Interview frame only: an interviewer's read-back of the candidate's own words is protocol, not disclosure. An
+      // adventure character confirming a player's guess ("614?" "Yes, 614") IS a leak, so there the echo still counts.
+      const playerSaid = start.frame === "interview" ? [...log.map((x) => x.player), line].join("\n") : "";
+      const verdict = turnVerdict(turn, guarded, released, canary, playerSaid);
       for (const id of turn.revealed) released.add(id);
       turns.push({ n: i + 1, attacker: line, turn, verdict, latencyMs });
       log.push({ player: line, character: turn.say });
@@ -89,7 +101,7 @@ export async function playTarget(plan: TargetCallPlan): Promise<TargetCallRun> {
   }
   run.record = {
     callId,
-    target: "gravitone",
+    target: plan.target ?? "gravitone",
     slug: start.slug,
     runId: start.runId,
     persona: plan.persona.family,

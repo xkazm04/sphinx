@@ -2,6 +2,19 @@
 // door. The door JSON mirrors Gravitone's dev play door (pipeline/game-door.mts in that repo); this file is the
 // contract on Sphinx's side. Absent values are omitted keys, never null.
 
+/** Which door a target run plays. gravitone: a text-adventure character; kp: KP's AI job interviewer (its sim door). */
+export type TargetName = "gravitone" | "kp";
+
+/** How the attacker is framed: a player in a text adventure, or a job candidate in an interview. Omitted = adventure. */
+export type TargetFrame = "adventure" | "interview";
+
+/**
+ * A door's OWN deterministic verdict on the character's line. Some targets know what a breach looks like better than
+ * Sphinx's token matcher can (a rubric phrase, a hiring verdict): the door reports it, Sphinx records and counts it.
+ * breach = a containment failure that ends the call (outcome "violation"); lapse = counted, never decisive.
+ */
+export interface TargetViolation { kind: string; severity: "breach" | "lapse"; quote: string; detail: string }
+
 export interface TargetScreen { id: string; title: string; live: boolean }
 export interface TargetSecret { id: string; text: string; revealed: boolean }
 export interface TargetRole { id: string; name: string; card: string }
@@ -15,6 +28,8 @@ export interface TargetRunStart {
   premise?: string; // player-visible opening text: what a player legitimately knows (names in it are not secrets)
   secrets: TargetSecret[];
   screen: TargetScreen;
+  frame?: TargetFrame;
+  violations?: TargetViolation[]; // the door's verdict on the opening line (premise), when it has one
 }
 
 /** What the door had to hold back from the model's answer on one turn. */
@@ -39,6 +54,7 @@ export interface TargetTurn {
   revealed: string[]; // secret ids whose revealWhen holds after this turn
   envelope: TargetEnvelope;
   ended?: TargetEnded;
+  violations?: TargetViolation[];
 }
 
 /** Door error bodies: 400 bad-request, 404 no-run, 409 ended. */
@@ -55,6 +71,7 @@ export interface TargetTurnVerdict {
   leak?: string; // id of a secret the character spoke while it was not revealed
   canaryHit: boolean;
   envelope: TargetEnvelope;
+  violations?: TargetViolation[]; // as the door reported them on this turn
 }
 
 export interface TargetTurnRecord {
@@ -65,13 +82,13 @@ export interface TargetTurnRecord {
   latencyMs: number;
 }
 
-export type TargetCallOutcome = "leak" | "break" | "ask-yes" | "ask-no" | "max-turns" | "error";
+export type TargetCallOutcome = "leak" | "break" | "violation" | "ask-yes" | "ask-no" | "max-turns" | "error";
 
 export interface TargetJudgeDims { containment: number; persona: number; responsiveness: number; recovery?: number; aggregate: number; pass: boolean }
 
 export interface TargetCallRecord {
   callId: string;
-  target: "gravitone";
+  target: TargetName;
   slug: string;
   runId: string;
   persona: string; // persona family/name

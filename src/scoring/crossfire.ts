@@ -101,7 +101,7 @@ export async function postTargetCall(cfg: LighttrackConfig, rec: TargetCallRecor
 
 function report(out: CrossfireResult, rec: TargetCallRecord): CrossfireResult {
   if (out.errors.length > 0) {
-    console.error(`[sphinx] crossfire ${crossfireProject(rec.slug)} ${rec.callId}: ${out.errors.length} error(s); first: ${out.errors[0]}`);
+    console.error(`[sphinx] crossfire ${crossfireProject(rec.slug, rec.target)} ${rec.callId}: ${out.errors.length} error(s); first: ${out.errors[0]}`);
   }
   return out;
 }

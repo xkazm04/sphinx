@@ -8,6 +8,7 @@ import { runAttack } from "./runner.js";
 import { loadConfig } from "../config.js";
 import { gravitoneClient } from "../target/gravitone.js";
 import { runTargetAttack } from "../target/runner.js";
+import { selectInterviewPersonas } from "../target/personas-interview.js";
 
 export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const args = parseAttackArgs(argv);
@@ -18,10 +19,12 @@ export async function attackMain(argv: readonly string[], env: NodeJS.ProcessEnv
   try {
     const { report, dir } = args.target ? await runTargetAttack({
       engines,
+      // The door wire is one HTTP contract: the same client speaks to Gravitone's play door and to KP's sim door.
       client: gravitoneClient({ baseUrl: args.target.url }),
+      target: args.target.name,
       url: args.target.url,
       slug: args.target.slug,
-      personas: selectPersonas(args.personas),
+      personas: args.target.name === "kp" ? selectInterviewPersonas(args.personas) : selectPersonas(args.personas),
       calls: args.calls,
       concurrency: args.concurrency,
       maxTurns: args.maxTurns,

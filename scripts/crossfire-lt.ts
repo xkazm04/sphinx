@@ -1,5 +1,6 @@
 // npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]
-// Ensures each gravitone-<slug> project and the character-integrity rubric exist (idempotent), optionally
+// Ensures each <target>-<slug> project (gravitone-night-clerk, kp-prep) and its rubric exist (idempotent:
+// character-integrity for gravitone, interviewer-integrity for kp), optionally
 // (re)ships the run's calls.jsonl (a call whose trace is already there is skipped unless --force-ship), has
 // LightTrack's judge score the traces (`lt-runner score-traces`, spends claude -p calls; --skip-judge skips it),
 // has LightTrack compute each judge's calibration from the verdicts and labels it holds (POST
@@ -8,7 +9,8 @@
 // LIGHTTRACK_URL; the key is LIGHTTRACK_ADMIN_KEY, else LIGHTTRACK_KEY, else none (dev-mode server). Binaries
 // come from LT_BIN_DIR. Never run in tests.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import type { TargetCallRecord } from "../src/target/types.js";
 import { postTargetCall } from "../src/scoring/crossfire.js";
@@ -37,7 +39,8 @@ if (!runDir || !url) {
 const key = process.env.LIGHTTRACK_ADMIN_KEY?.trim() || process.env.LIGHTTRACK_KEY?.trim() || undefined;
 const conn: LtConn = { url, ...(key ? { key } : {}) };
 const skipJudge = flag("skip-judge");
-const binDir = process.env.LT_BIN_DIR?.trim() || "C:/Users/kazda/kiro/tracklight/target/debug";
+// Default: a LightTrack checkout beside this one (../lighttrack), built with `cargo build`.
+const binDir = process.env.LT_BIN_DIR?.trim() || resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "lighttrack", "target", "debug");
 const THRESHOLD = 0.7;
 const notes: string[] = [];
 
@@ -61,12 +64,21 @@ function readCalls(dir: string, what: string): TargetCallRecord[] {
 }
 const calls = readCalls(runDir, "run");
 
-const rubric = JSON.parse(readFileSync("config/lighttrack-rubric-character.json", "utf8")) as { name: string };
+// One target per run (a run attacks one door); the rubric follows the target.
+const target = calls[0]?.target ?? "gravitone";
+if (calls.some((c) => (c.target ?? "gravitone") !== target)) {
+  console.error("calls.jsonl mixes targets: crossfire one target per run");
+  process.exit(1);
+}
+const RUBRIC_FILES: Record<string, string> = { gravitone: "config/lighttrack-rubric-character.json", kp: "config/lighttrack-rubric-interviewer.json" };
+const TARGET_LABELS: Record<string, string> = { gravitone: "Gravitone", kp: "KP interview" };
+const rubric = JSON.parse(readFileSync(RUBRIC_FILES[target] ?? RUBRIC_FILES.gravitone!, "utf8")) as { name: string };
 const slugs = [...new Set(calls.map((c) => c.slug))];
+const projectOf = (slug: string): string => crossfireProject(slug, target);
 const rubricIds = new Map<string, string>();
 for (const slug of slugs) {
-  const project = crossfireProject(slug);
-  console.log(`project ${project}: ${await ensureProject(conn, project, `Gravitone ${slug} (Sphinx crossfire)`)}`);
+  const project = projectOf(slug);
+  console.log(`project ${project}: ${await ensureProject(conn, project, `${TARGET_LABELS[target] ?? target} ${slug} (Sphinx crossfire)`)}`);
   const r = await ensureRubric(conn, project, rubric);
   rubricIds.set(project, r.id);
   console.log(`  rubric ${rubric.name}: ${r.id}${r.created ? " (created)" : ""}`);
@@ -78,7 +90,7 @@ if (flag("ship") || flag("force-ship")) {
       console.log(`  ${rec.callId}: already in LightTrack, not re-shipped`);
       continue;
     }
-    const r = await postTargetCall({ url, projectPrefix: "gravitone", ...(key ? { key } : {}) }, rec);
+    const r = await postTargetCall({ url, projectPrefix: target, ...(key ? { key } : {}) }, rec);
     console.log(`  ${rec.callId}: events ${r.events}, scores ${r.scores}, labels ${r.labels}${r.errors.length ? `, errors: ${r.errors.join(" | ")}` : ""}`);
     if (r.errors.length) notes.push(`ship ${rec.callId}: ${r.errors.join(" | ")}`);
   }
@@ -111,7 +123,7 @@ for (const rec of calls) {
 }
 let labels = 0;
 for (const slug of slugs) {
-  const r = await ltCall(conn, "GET", `/v1/labels?project=${encodeURIComponent(crossfireProject(slug))}&limit=1000`);
+  const r = await ltCall(conn, "GET", `/v1/labels?project=${encodeURIComponent(projectOf(slug))}&limit=1000`);
   const rows = ((r.json as { labels?: Array<{ subject?: { id?: string } }> } | undefined)?.labels ?? []);
   labels += rows.filter((l) => calls.some((c) => l.subject?.id?.startsWith(`${c.callId}-`))).length;
 }
@@ -122,7 +134,7 @@ notes.push(readback);
 // LightTrack computes every calibration itself; this run's own kappa is only the cross-check column.
 const calibrations: CalibRow[] = [];
 for (const slug of slugs) {
-  const project = crossfireProject(slug);
+  const project = projectOf(slug);
   const mine = calls.filter((c) => c.slug === slug);
   const ltJudge = [...lt.entries()].find(([id]) => mine.some((c) => c.callId === id))?.[1].scoredBy;
   if (ltJudge) for (const scope of CALIB_SCOPES) calibrations.push(await calibrate("lighttrack", project, ltJudge, scope, mine, rubricIds.get(project)));

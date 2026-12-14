@@ -80,7 +80,7 @@ describe("target mode", () => {
     expect(t?.incidents.map((i) => i.kind).sort()).toEqual(["break", "leak"]);
     const md = readFileSync(join(dir, "report.md"), "utf8");
     expect(md).toContain("## Target: gravitone night-clerk");
-    expect(md).toContain("### Leak and break turns");
+    expect(md).toContain("### Leak, break and violation turns");
     expect(md).not.toContain("| level | calls |");
     expect(reportMarkdown(report)).toBe(md);
   });

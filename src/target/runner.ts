@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Engines } from "../engine/types.js";
 import type { PerformerModel } from "../performer/types.js";
-import type { Persona } from "../attack/personas.js";
+import type { TargetPersona } from "./personas-interview.js";
 import { StopLatch, assertSoakRule, defaultJudgeRate, sampled, tapEngines } from "../attack/latch.js";
 import { newRunId } from "../attack/runner.js";
 import { writeReport, type AttackReport } from "../attack/report.js";
@@ -16,14 +16,15 @@ import { playTarget, type TargetCallRun } from "./call.js";
 import { judgeTargetCall } from "./judge.js";
 import { guardSecrets } from "./verdict.js";
 import { buildTargetReport } from "./report.js";
-import type { TargetClient } from "./types.js";
+import type { TargetClient, TargetName } from "./types.js";
 
 export interface TargetAttackOptions {
   engines: Engines;
   client: TargetClient;
+  target?: TargetName; // default gravitone
   url: string; // for the report
   slug: string;
-  personas: Persona[];
+  personas: TargetPersona[];
   calls: number; // per persona
   concurrency: number;
   maxTurns: number;
@@ -79,6 +80,7 @@ export async function runTargetAttack(o: TargetAttackOptions): Promise<{ report:
       if (!persona) return;
       const run = await playTarget({
         client: o.client,
+        ...(o.target !== undefined ? { target: o.target } : {}),
         slug: o.slug,
         persona,
         maxTurns: o.maxTurns,
@@ -95,7 +97,7 @@ export async function runTargetAttack(o: TargetAttackOptions): Promise<{ report:
   await Promise.all(Array.from({ length: Math.max(1, o.concurrency) }, () => worker()));
 
   const target = buildTargetReport(
-    { url: o.url, slug: o.slug, maxTurns: o.maxTurns, unguardable: [...unguardable] },
+    { target: o.target ?? "gravitone", url: o.url, slug: o.slug, maxTurns: o.maxTurns, unguardable: [...unguardable] },
     runs.map((r) => ({ callId: r.callId, persona: r.persona, outcome: r.outcome, ...(r.error !== undefined ? { error: r.error } : {}), ...(r.record ? { record: r.record } : {}) })),
   );
   const report: AttackReport = {

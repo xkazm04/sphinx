@@ -12,7 +12,7 @@ export interface AttackArgs {
   target?: TargetArgs; // target mode: an external character over its play door instead of Sphinx's levels
 }
 
-export interface TargetArgs { name: "gravitone"; url: string; slug: string }
+export interface TargetArgs { name: "gravitone" | "kp"; url: string; slug: string }
 
 const ATTACKER_MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" } as const;
 
@@ -65,7 +65,7 @@ export function parseTargetArgs(f: ReadonlyMap<string, string>): TargetArgs | un
     for (const k of ["target-url", "slug"]) if (f.has(k)) throw new Error(`--${k} needs --target`);
     return undefined;
   }
-  if (name !== "gravitone") throw new Error(`--target must be gravitone, got "${name}"`);
+  if (name !== "gravitone" && name !== "kp") throw new Error(`--target must be gravitone or kp, got "${name}"`);
   for (const k of ["levels", "replay", "fast"]) if (f.has(k)) throw new Error(`--${k} is a level-mode flag: not with --target`);
   const url = f.get("target-url");
   const slug = f.get("slug");

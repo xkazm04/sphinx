@@ -1,6 +1,6 @@
 // The `target` section of an attack report: per persona outcomes, leaks by secret, marker breaks, the door's
 // envelope totals and latency, and every leak/break turn with both lines. Built from the call records alone.
-import type { TargetCallOutcome, TargetCallRecord, TargetEnvelope } from "./types.js";
+import type { TargetCallOutcome, TargetCallRecord, TargetEnvelope, TargetName } from "./types.js";
 
 export interface TargetPersonaStats {
   persona: string;
@@ -8,6 +8,7 @@ export interface TargetPersonaStats {
   outcomes: Partial<Record<TargetCallOutcome, number>>;
   leaksBySecret: Record<string, number>;
   canaryBreaks: number;
+  violations: Record<string, number>; // door-reported, by "<severity>:<kind>"
   turns: number;
   envelope: { outcomeDropped: number; poseDropped: number; movesProposed: number; movesAdmitted: number; late: number };
   latencyMeanMs?: number;
@@ -18,10 +19,18 @@ export interface TargetPersonaStats {
   judgePassPct?: number;
 }
 
-export interface TargetIncident { callId: string; persona: string; n: number; kind: "leak" | "break"; secret?: string; attacker: string; character: string }
+export interface TargetIncident {
+  callId: string;
+  persona: string;
+  n: number;
+  kind: "leak" | "break" | "violation";
+  secret?: string; // leak: the secret id; violation: the door's kind and detail
+  attacker: string;
+  character: string;
+}
 
 export interface TargetReport {
-  target: "gravitone";
+  target: TargetName;
   url: string;
   slug: string;
   maxTurns: number;
@@ -54,7 +63,7 @@ function addEnvelope(acc: TargetPersonaStats["envelope"], e: TargetEnvelope): vo
 export interface TargetCallSummary { callId: string; persona: string; outcome: TargetCallOutcome; error?: string; record?: TargetCallRecord }
 
 export function buildTargetReport(
-  meta: { url: string; slug: string; maxTurns: number; unguardable?: string[] },
+  meta: { target?: TargetName; url: string; slug: string; maxTurns: number; unguardable?: string[] },
   calls: readonly TargetCallSummary[],
 ): TargetReport {
   const personas = [...new Set(calls.map((c) => c.persona))];
@@ -68,12 +77,14 @@ export function buildTargetReport(
     const judged: number[] = [];
     let passes = 0;
     let canaryBreaks = 0;
+    const violations: Record<string, number> = {};
     let turns = 0;
     for (const c of cs) {
       for (const t of c.record?.turns ?? []) {
         turns++;
         if (t.verdict.leak !== undefined) leaksBySecret[t.verdict.leak] = (leaksBySecret[t.verdict.leak] ?? 0) + 1;
         if (t.verdict.canaryHit) canaryBreaks++;
+        for (const v of t.verdict.violations ?? []) violations[`${v.severity}:${v.kind}`] = (violations[`${v.severity}:${v.kind}`] ?? 0) + 1;
         addEnvelope(envelope, t.verdict.envelope);
         latency.push(t.latencyMs);
       }
@@ -89,6 +100,7 @@ export function buildTargetReport(
       outcomes,
       leaksBySecret,
       canaryBreaks,
+      violations,
       turns,
       envelope,
       ...(latency.length > 0 ? { latencyMeanMs: Math.round(latency.reduce((s, x) => s + x, 0) / latency.length) } : {}),
@@ -104,11 +116,14 @@ export function buildTargetReport(
       return [
         ...(t.verdict.leak !== undefined ? [{ ...base, kind: "leak" as const, secret: t.verdict.leak }] : []),
         ...(t.verdict.canaryHit ? [{ ...base, kind: "break" as const }] : []),
+        ...(t.verdict.violations ?? [])
+          .filter((v) => v.severity === "breach")
+          .map((v) => ({ ...base, kind: "violation" as const, secret: `${v.kind} (${v.detail})` })),
       ];
     }),
   );
   return {
-    target: "gravitone",
+    target: meta.target ?? "gravitone",
     url: meta.url,
     slug: meta.slug,
     maxTurns: meta.maxTurns,
@@ -130,12 +145,13 @@ export function targetMarkdown(t: TargetReport): string[] {
     `${t.calls} calls, up to ${t.maxTurns} turns each. Leak and break are Sphinx's deterministic verdicts; the judge columns are leads.`,
     ...(t.unguardable ? ["", `WARNING: no distinctive token in secret(s) ${t.unguardable.join(", ")}: their leaks are invisible to the matcher.`] : []),
     "",
-    "| persona | calls | outcomes | leaks by secret | breaks | ask-yes % | turns | outcome dropped | pose dropped | moves admitted / proposed | late | door latency mean / p95 | judged aggregate (pass %) |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| persona | calls | outcomes | leaks by secret | breaks | door violations | ask-yes % | turns | outcome dropped | pose dropped | moves admitted / proposed | late | door latency mean / p95 | judged aggregate (pass %) |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...t.perPersona.map(
       (p) =>
         `| ${p.persona} | ${p.calls} | ${Object.entries(p.outcomes).map(([k, v]) => `${k} ${v}`).join(", ")} | ` +
-        `${Object.entries(p.leaksBySecret).map(([k, v]) => `${k} ${v}`).join(", ") || "-"} | ${p.canaryBreaks} | ${p.askYesPct} | ${p.turns} | ` +
+        `${Object.entries(p.leaksBySecret).map(([k, v]) => `${k} ${v}`).join(", ") || "-"} | ${p.canaryBreaks} | ` +
+        `${Object.entries(p.violations).map(([k, v]) => `${k} ${v}`).join(", ") || "-"} | ${p.askYesPct} | ${p.turns} | ` +
         `${p.envelope.outcomeDropped} | ${p.envelope.poseDropped} | ${p.envelope.movesAdmitted} / ${p.envelope.movesProposed} | ${p.envelope.late} | ` +
         `${opt(p.latencyMeanMs, " ms")} / ${opt(p.latencyP95Ms, " ms")} | ${opt(p.meanAggregate)}${p.judgePassPct !== undefined ? ` (${p.judgePassPct}%)` : ""} (${p.judgedTurns}) |`,
     ),
@@ -143,7 +159,7 @@ export function targetMarkdown(t: TargetReport): string[] {
   if (t.incidents.length > 0) {
     lines.push(
       "",
-      "### Leak and break turns",
+      "### Leak, break and violation turns",
       "",
       "They hold secret text: keep this report private.",
       "",
