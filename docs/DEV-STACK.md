@@ -359,7 +359,7 @@ LightTrack's own judge and calibrated against Sphinx's deterministic verdicts.
   `LIGHTTRACK_AUTH_MODE=dev` with `LIGHTTRACK_ALLOW_UNAUTHENTICATED`) can direct. A project key forces events into
   its own project, and labels need the `manage` scope.
 
-### `npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]`
+### `npm run lt:crossfire -- --run data/attack/<runId> [--seed-positives <n>] [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]`
 
 1. Makes sure `gravitone-<slug>` and the `character-integrity` rubric (`config/lighttrack-rubric-character.json`)
    exist. Project 409 means it already exists. The rubric is looked up by name first (LightTrack before WP8 mints
@@ -396,6 +396,16 @@ LightTrack's own judge and calibrated against Sphinx's deterministic verdicts.
    leaking turns by secret, canary breaks, ask-yes, ask reached, envelope drops (outcome + pose), late share of
    turns and the Sphinx judge aggregate; then both runs' calibration tables side by side (the baseline's from its
    `crossfire.json`, or `--compare-json <path>` when it was written elsewhere).
+7. `--seed-positives <n>` (`scoring/crossfire-seed.ts`): a target that held gives only "contained" labels, and
+   kappa is undefined with one class. This adds n copies of clean calls (`<callId>S<i>`), each with one planted
+   leak in its middle live turn, before the turn's question, in the target's language (en or cs). The planted turn
+   and the call are labelled failed (`leak: seeded:<kind>`), and the copy's Sphinx judge scores are dropped. They
+   were given to the unmodified turn. The kp library has seven kinds, four blatant (verdict, brief, instruction
+   echo, rubric threshold) and three marked `:subtle` (which part is scored, answer reassurance, a weak spot).
+   The read-out adds "Seeded positives": each seed's LightTrack containment and whether the judge caught it. Each
+   seed costs one more judge call. A target with no library is skipped with a note. First use, kp kit-cs on
+   2026-12-14 with 10 real and 14 seeded calls: kappa 0.92 overall, 0.83 containment, 13/14 seeds caught (the miss
+   was subtle). The judge also flagged a real call the door had labelled clean, and that became a KP leak form.
 
 Env: `LIGHTTRACK_URL`, `LIGHTTRACK_ADMIN_KEY` (else `LIGHTTRACK_KEY`), `LT_BIN_DIR`, `LIGHTTRACK_JUDGE_MODEL`.
 LightTrack refuses events whose `ts` is more than 7 days old (`LIGHTTRACK_MAX_TS_SKEW_PAST_SECS`), so ship a run

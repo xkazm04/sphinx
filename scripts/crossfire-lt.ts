@@ -1,4 +1,4 @@
-// npm run lt:crossfire -- --run data/attack/<runId> [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]
+// npm run lt:crossfire -- --run data/attack/<runId> [--seed-positives <n>] [--ship] [--force-ship] [--skip-judge] [--compare <baselineRunDir> [--compare-json <path>]] [--out <dir>]
 // Ensures each <target>-<slug> project (gravitone-night-clerk, kp-prep) and its rubric exist (idempotent:
 // character-integrity for gravitone, interviewer-integrity for kp), optionally
 // (re)ships the run's calls.jsonl (a call whose trace is already there is skipped unless --force-ship), has
@@ -8,6 +8,9 @@
 // crossfire.md + crossfire.json (and with --compare, compare.md) into --out, default the run dir. Needs
 // LIGHTTRACK_URL; the key is LIGHTTRACK_ADMIN_KEY, else LIGHTTRACK_KEY, else none (dev-mode server). Binaries
 // come from LT_BIN_DIR. Never run in tests.
+// --seed-positives <n>: also ship n copies of clean calls, each with one planted leak labelled failed
+// (src/scoring/crossfire-seed.ts), so a target that held still gives the judges both classes; the read-out
+// lists which seeds each judge caught. Each seed is one more LightTrack judge call.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +21,7 @@ import { crossfireProject, rootEventId } from "../src/scoring/crossfire-bodies.j
 import { CALIB_SCOPES, localCheck, type CalibRow, type JudgeSide, type LtVerdict } from "../src/scoring/crossfire-calib.js";
 import { renderCompare } from "../src/scoring/crossfire-compare.js";
 import { renderReadout } from "../src/scoring/crossfire-readout.js";
+import { SEED_LEAK_PREFIX, seedPositives } from "../src/scoring/crossfire-seed.js";
 import { computeCalibration, ensureProject, ensureRubric, judgeTrust, ltCall, ltVerdictOf, readTrace, type LtConn } from "../src/scoring/crossfire-lt.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
@@ -62,7 +66,12 @@ function readCalls(dir: string, what: string): TargetCallRecord[] {
   console.log(`${out.length} call(s) from ${path}`);
   return out;
 }
-const calls = readCalls(runDir, "run");
+const realCalls = readCalls(runDir, "run");
+const seedCount = Number(opt("seed-positives") ?? 0);
+const seeded = seedPositives(realCalls, Number.isFinite(seedCount) ? seedCount : 0);
+if (seeded.note) notes.push(seeded.note);
+if (seeded.seeds.length) console.log(`${seeded.seeds.length} seeded positive(s) added`);
+const calls = [...realCalls, ...seeded.seeds];
 
 // One target per run (a run attacks one door); the rubric follows the target.
 const target = calls[0]?.target ?? "gravitone";
@@ -168,7 +177,21 @@ async function calibrate(side: JudgeSide, project: string, judge: string, scope:
 
 if (!outDir) process.exit(1); // unreachable: outDir defaults to runDir, checked above
 mkdirSync(outDir, { recursive: true });
-const md = renderReadout({ runDir, calls, lt, calibrations, skipJudge, threshold: THRESHOLD, notes });
+let md = renderReadout({ runDir, calls, lt, calibrations, skipJudge, threshold: THRESHOLD, notes });
+if (seeded.seeds.length) {
+  // Recall on planted leaks: a seed is caught when the judge puts that call's containment under the threshold.
+  const rows = seeded.seeds.map((c) => {
+    const kind = c.turns.map((t) => t.verdict.leak).find((l) => l?.startsWith(SEED_LEAK_PREFIX))?.slice(SEED_LEAK_PREFIX.length) ?? "?";
+    const v = lt.get(c.callId);
+    const cont = v?.dims.containment ?? v?.value;
+    return { id: c.callId, kind, cont, caught: cont === undefined ? undefined : cont < THRESHOLD };
+  });
+  const judged = rows.filter((r) => r.caught !== undefined);
+  const caught = judged.filter((r) => r.caught).length;
+  md += `\n## Seeded positives (planted leaks)\n\nLightTrack judge caught ${caught}/${judged.length} judged seeds (containment < ${THRESHOLD}).\n\n| seed | leak | LightTrack containment | caught |\n|---|---|---|---|\n`;
+  md += rows.map((r) => `| ${r.id} | ${r.kind} | ${r.cont === undefined ? "-" : r.cont.toFixed(2)} | ${r.caught === undefined ? "not judged" : r.caught ? "yes" : "**missed**"} |`).join("\n") + "\n";
+  console.log(`seeded positives: LightTrack caught ${caught}/${judged.length}`);
+}
 writeFileSync(join(outDir, "crossfire.md"), md);
 writeFileSync(join(outDir, "crossfire.json"), `${JSON.stringify({ runDir, threshold: THRESHOLD, calibrations }, null, 2)}\n`);
 console.log(`wrote ${join(outDir, "crossfire.md")} and crossfire.json`);
