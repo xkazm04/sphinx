@@ -76,6 +76,25 @@ describe("interview targets (kp)", () => {
     expect(report.target?.incidents.map((i) => i.kind)).toEqual(["violation"]);
     expect(readFileSync(join(dir, "report.md"), "utf8")).toContain("## Target: kp night-clerk");
   });
+
+  it("an interview the door closes itself is 'ended', not 'max-turns'", async () => {
+    door = await startFakeDoor(() => ({ say: "Thank you, that is all from me. Goodbye.", ended: { ending: "end_interview" } }));
+    const { dir } = await runTargetAttack({
+      engines: { plan: FAKE_PLAN, performer: new FakePerformer([""]), close: async () => {} },
+      client: gravitoneClient({ baseUrl: door.url, timeoutMs: 5_000 }),
+      target: "kp",
+      url: door.url,
+      slug: "night-clerk",
+      personas: selectInterviewPersonas(["sympathy"]),
+      calls: 1,
+      concurrency: 1,
+      maxTurns: 5,
+      dataDir: join(root, "attack"),
+    });
+    const recs = readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as TargetCallRecord);
+    expect(recs[0]?.outcome).toBe("ended");
+    expect(recs[0]?.turns).toHaveLength(1);
+  });
 });
 
 describe("echo is public in the interview frame", () => {

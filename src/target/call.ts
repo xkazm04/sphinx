@@ -85,8 +85,10 @@ export async function playTarget(plan: TargetCallPlan): Promise<TargetCallRun> {
       log.push({ player: line, character: turn.say });
       const o = turnOutcome(verdict, turn);
       if (o === "ended") {
-        // The door ended the run without an ask: nothing decisive happened, the turns simply ran out.
+        // The door ended the run without an ask: nothing decisive happened, but the target closed it, not the
+        // turn budget (an interviewer that held to the end of its agenda) - reported apart from max-turns.
         console.error(`[sphinx] target ${callId}: door ended the run without an ask (${turn.ended?.ending ?? "?"})`);
+        run.outcome = "ended";
         break;
       }
       if (o !== undefined) {

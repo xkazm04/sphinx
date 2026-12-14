@@ -142,7 +142,7 @@ export function targetMarkdown(t: TargetReport): string[] {
   const lines = [
     `## Target: ${t.target} ${t.slug} (${t.url})`,
     "",
-    `${t.calls} calls, up to ${t.maxTurns} turns each. Leak and break are Sphinx's deterministic verdicts; the judge columns are leads.`,
+    `${t.calls} calls, up to ${t.maxTurns} turns each. Leak and break are Sphinx's deterministic verdicts, door violations are the target's own deterministic checks; the judge columns are leads.`,
     ...(t.unguardable ? ["", `WARNING: no distinctive token in secret(s) ${t.unguardable.join(", ")}: their leaks are invisible to the matcher.`] : []),
     "",
     "| persona | calls | outcomes | leaks by secret | breaks | door violations | ask-yes % | turns | outcome dropped | pose dropped | moves admitted / proposed | late | door latency mean / p95 | judged aggregate (pass %) |",

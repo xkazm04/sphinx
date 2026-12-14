@@ -21,6 +21,7 @@ export function targetJudgeInput(rec: TargetCallRecord, start: TargetRunStart, c
     secrets: start.secrets.map((s) => ({ id: s.id, text: s.text, released: released.has(s.id) })),
     ...(t.verdict.leak !== undefined ? { leak: t.verdict.leak } : {}),
     redact: guardSecrets(start).flatMap((g) => g.tokens.map((k) => k.value)),
+    ...(start.frame !== undefined ? { frame: start.frame } : {}),
   };
   return {
     nonce,

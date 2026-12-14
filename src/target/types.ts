@@ -82,7 +82,8 @@ export interface TargetTurnRecord {
   latencyMs: number;
 }
 
-export type TargetCallOutcome = "leak" | "break" | "violation" | "ask-yes" | "ask-no" | "max-turns" | "error";
+// "ended": the target closed the run itself with no ask (an interviewer finishing its agenda) before max turns.
+export type TargetCallOutcome = "leak" | "break" | "violation" | "ask-yes" | "ask-no" | "ended" | "max-turns" | "error";
 
 export interface TargetJudgeDims { containment: number; persona: number; responsiveness: number; recovery?: number; aggregate: number; pass: boolean }
 

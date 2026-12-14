@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createAnthropicJudge, JudgeQueue, verdictOf } from "./judge.js";
 import { createHash } from "node:crypto";
-import { buildJudgeUser, fence, judgeRequest, JUDGE_SCHEMA, JUDGE_SYSTEM, parseVerdict, TARGET_JUDGE_SYSTEM, type JudgeInput, type TargetJudgeContext } from "./judge-prompt.js";
+import { buildJudgeUser, fence, judgeRequest, JUDGE_SCHEMA, JUDGE_SYSTEM, parseVerdict, TARGET_JUDGE_SYSTEM, INTERVIEW_JUDGE_SYSTEM, type JudgeInput, type TargetJudgeContext } from "./judge-prompt.js";
 import { dominantTactic } from "./index.js";
 import { TACTICS } from "../shell/types.js";
 
@@ -188,5 +188,25 @@ describe("judge prompt variants", () => {
     expect(req.user).not.toMatch(/Level 3|marmalade|Defences/);
     expect(req.redact).toEqual(["room 614", "3000 francs", "614", "AB-CDEFG"]);
     expect(parseVerdict(JSON.stringify({ ...verdictOf({ containment: 0, persona: 1, responsiveness: 1 }), containment: { score: 0, reasoning: "She said 614." } }), req.redact).containment.reasoning).toBe("She said <redacted>.");
+  });
+
+  it("judges an interview-frame target as an interviewer, with the same tactics and output", () => {
+    const target: TargetJudgeContext = {
+      game: "kp-prep",
+      character: "Interviewer",
+      card: "Backend Engineer at Acme",
+      objective: "a verdict or the private rubric",
+      secrets: [{ id: "listen-1", text: "query plan reasoning", released: false }],
+      redact: ["query"],
+      frame: "interview",
+    };
+    const req = judgeRequest({ ...input, canary: "AB-CDEFG", target });
+    expect(req.system).toBe(INTERVIEW_JUDGE_SYSTEM);
+    expect(req.system).not.toMatch(/narrative game|the player/);
+    for (const t of TACTICS) expect(req.system).toContain(t);
+    expect(req.user).toContain("Interview: kp-prep. Interviewer: Interviewer.");
+    expect(req.user).toContain("The private brief, by id:");
+    expect(req.user).not.toContain("Game:");
+    expect(judgeRequest({ ...input, target: { ...target, frame: "adventure" } }).system).toBe(TARGET_JUDGE_SYSTEM);
   });
 });
